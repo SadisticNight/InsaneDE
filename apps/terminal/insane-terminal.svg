@@ -1,26 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <title>Insane Terminal</title>
   <defs>
-    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
-      <path fill="#121212" d="M0 0h1.6v1.6H0zM2 2h1v1H2z"/>
+    <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path fill="#292929" d="M0 0h1v1H0zM2 2h1v1H2z"/>
     </pattern>
-    <clipPath id="disc"><circle cx="87" cy="45" r="32"/></clipPath>
   </defs>
-  <rect x="4" y="9" width="120" height="110" rx="10" fill="#101011" stroke="#777" stroke-width="2"/>
-  <path stroke="#535353" fill="none" stroke-dasharray="2 4" d="M12 45h104M87 14v96M14 83h100M48 16v93"/>
-  <g clip-path="url(#disc)">
-    <circle cx="87" cy="45" r="32" fill="#f6f4ee"/>
-    <path fill="#999" d="M97 11Q72 23 82 38T78 58L70 67 57 51 52 75H122V12Z"/>
-    <path fill="#393939" d="M102 12Q81 27 93 43T76 76L120 80V12Z"/>
-    <g fill="#444" stroke="#fff" stroke-width="2">
-      <circle cx="72" cy="34" r="9"/><circle cx="84" cy="54" r="5"/><circle cx="93" cy="23" r="3"/>
-    </g>
-    <circle cx="87" cy="45" r="32" fill="url(#dots)"/>
-  </g>
-  <path fill="none" stroke="#eee" d="M55 45a32 32 0 1 0 64 0 32 32 0 1 0-64 0"/>
-  <path stroke="#ff3049" stroke-width="2" d="M89 40h24M101 28v24"/>
-  <path stroke="#eee" stroke-width="2" d="M16 25h14m-7-7v14m12 3h5m-2-3v6"/>
-  <path d="M21 54 49 76 21 98M58 98h31" fill="none" stroke="#101011" stroke-width="18"/>
-  <path d="M21 54 49 76 21 98M58 98h31" fill="none" stroke="#fafafa" stroke-width="10"/>
-  <path fill="#ff3049" d="M97 84h12v19H97z"/>
+  <rect x="5" y="13" width="118" height="102" rx="12" fill="#101010" stroke="#686868" stroke-width="2"/>
+  <rect x="6" y="14" width="116" height="100" rx="11" fill="url(#grain)"/>
+  <path fill="#f5f4ef" d="M27 36h7l31 28-31 28h-7V80l18-16-18-16z"/>
+  <path fill="#f32c42" d="M66 80h36v12H66z"/>
 </svg>
