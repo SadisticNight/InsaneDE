@@ -48,7 +48,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     Window.point_size(c, 18.0)
     label(c, plus+9, 28, "+", 0xffffff)
     rect(c, plus+34, 14, 1, 17, 0x494949)
-    label(c, plus+41, 25, "⌄", 0xffffff)
+    label(c, plus+41, 28, "▾", 0xffffff)
     if d.menu == 0 { return }
     Window.point_size(c, 13.0)
     let mx = std.num.min(plus, width.saturating_sub(256))
@@ -91,7 +91,7 @@ priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bo
                 if pos >= std.num.min(start,end) && pos <= std.num.max(start,end) { bg = 0x37577e }
             }
             rect(c, px, py, cw, ch, bg)
-            label(c, px, py+ch-3, p.vtstate.grapheme_at(y,x), fg)
+            label(c, px, py+ch-3, glyph(p.vtstate,y,x), fg)
         }
     }
     if active && cursor.visible && offset == 0 {
@@ -105,4 +105,19 @@ priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bo
     rect(c, a.x+a.w-8, a.y+4+track-thumb-shift, 4, thumb, 0x717171)
     p.vtstate.clear_dirty()
     p.last_cursor = cursor.row
+}
+
+// VT stores ordinary scalars directly and multi-scalar clusters in a side table.
+priv fn glyph(screen: vt.Terminal, y: u64, x: u64) -> str {
+    let scalar = screen.cell(y,x).codepoint()
+    if scalar == 0 { screen.grapheme_at(y,x) } else { std.text.from_scalar(scalar) }
+}
+
+test "draw both scalar cells and combining sequences" {
+    let t = vt.Terminal.new(4,20)
+    t.feed_str("Az中é")
+    assert glyph(t,0,0) == "A"
+    assert glyph(t,0,1) == "z"
+    assert glyph(t,0,2) == "中"
+    assert glyph(t,0,4) == "é"
 }
