@@ -1,0 +1,227 @@
+namespace insane_terminal
+
+priv fn clipboard(p: Pane, paste: bool) needs { Window, std.os.Libc } fails { std.sys.IoError } {
+    if paste {
+        let .Some(data) = Window.paste() else { return }
+        defer Window.free(data)
+        let n = Window.length(data)
+        if n == 0 || n > 65536 { return }
+        let buf = Vec.filled(n, 0u8)
+        let _ = Window.load(mut buf,data,n)
+        let text = std.text.from_utf8_slice(buf) ?? ""
+        if text.contains("\x1b") || text.contains("\n") || text.contains("\r") { return }
+        let encoded = p.vtstate.encode_paste(text)
+        send(p.fd, encoded.view_of())?
+    } else {
+        let text = p.vtstate.selected_text()
+        if text.is_empty() { return }
+        provide { std.mem.Arena } {
+            let _ = Window.clip(std.ffi.CStr.from_str(text) ?? c"")
+        }
+    }
+}
+
+priv fn find_previous(mut p: Pane, query: str) {
+    if query.is_empty() { return }
+    let history = p.vtstate.scrollback_len()
+    let rows = p.vtstate.rows()
+    p.vtstate.scroll(.Bottom)
+    for i in 0..(history+rows) {
+        let n = history+rows-1-i
+        let line = if n < history { p.vtstate.scrollback_row_text(n) } else { p.vtstate.row_text(n-history) }
+        if (try line.find(query)) is .Ok(idx) {
+            let col = std.text.char_count(line[0..idx])
+            p.vtstate.scroll(.Delta(history.saturating_sub(n).to_i64()))
+            p.vtstate.set_selection(vt.Selection {
+                anchor: vt.AbsPoint.new(n,col),
+                focus: vt.AbsPoint.new(n,col+std.text.char_count(query)-1),
+                kind: .Char,
+            })
+            return
+        }
+    }
+}
+
+priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+    let t = d.active
+    let i = d.tabs[t].focus
+    d.refresh = true
+    d.menu = 0
+    match id {
+        1 => open_pane(mut d,"/usr/bin/zsh",env,0)?,
+        2 => open_pane(mut d,"/bin/bash",env,0)?,
+        3 => open_pane(mut d,"/bin/sh",env,0)?,
+        4 | 5 => open_pane(mut d,shell,env,id-3)?,
+        6 => { d.menu = 2; d.query = "" },
+        7 | 8 => clipboard(d.tabs[t].panes[i],id == 8)?,
+        9 => close_at(mut d,t,i),
+        10 => open_pane(mut d,shell,env,0)?,
+        _ => (),
+    }
+}
+
+priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+    let kind = ev[0] & 0xffffffff
+    let t = d.active
+    let i = d.tabs[t].focus
+    if kind == 0x403 {
+        let wheel = if (ev[2] >> 63) == 1 { -1i64 } else { 1i64 }
+        d.tabs[t].panes[i].vtstate.scroll(.Delta(wheel*3))
+        d.refresh = true
+        return
+    }
+    let x = std.num.min(ev[2] >> 32, w-1)
+    let y = std.num.min(ev[3] & 0xffffffff, h-1)
+    let down = kind == 0x401
+    let button = ev[2] & 255
+    if y < 40 || d.mouse_y < 40 || d.menu != 0 { d.refresh = true }
+    d.mouse_x = x
+    d.mouse_y = y
+    if kind == 0x402 {
+        d.dragging = false
+        d.drag_tab = false
+        return
+    }
+    let tw = tab_width(w,d.tabs.len())
+    let plus = 8 + tw*d.tabs.len()
+    if d.menu != 0 {
+        if !down { return }
+        let mx = std.num.min(plus,w.saturating_sub(256))
+        if d.menu == 1 && x >= mx && x < mx+252 && y >= 45 && y < 333 {
+            action(mut d,(y-45)/32+1,shell,env)?
+        } else { d.menu = 0 }
+        return
+    }
+    if y < 40 && x >= 8 {
+        if x < plus {
+            let tab = (x-8)/tw
+            if d.drag_tab && tab != t {
+                d.tabs.swap(t,tab)
+                d.active = tab
+            } else if down {
+                if button == 2 || (tw >= 48 && (x-8)%tw >= tw-30) {
+                    while tab < d.tabs.len() && d.tabs[tab].panes.len() > 1 { close_at(mut d,tab,0) }
+                    close_at(mut d,tab,0)
+                } else {
+                    d.active = tab
+                    d.drag_tab = button == 1
+                    if button == 3 { d.menu = 1 }
+                }
+            }
+        } else if down && x < plus+34 { action(mut d,10,shell,env)? }
+        else if down && x < plus+64 { d.menu = 1 }
+        return
+    }
+    if down && button == 3 { d.menu = 1; d.refresh = true; return }
+    if !down && !d.dragging { return }
+    let (cw,ch) = grid(d.zoom)
+    for j in 0..d.tabs[t].panes.len() {
+        let a = area(d.tabs[t],j,w,h)
+        if x < a.x || x >= a.x+a.w || y < a.y || y >= a.y+a.h { continue }
+        if !down && i != j { return }
+        let screen = d.tabs[t].panes[j].vtstate
+        let row = std.num.min((y-a.y).saturating_sub(6)/ch,screen.rows()-1)
+        let col = std.num.min((x-a.x).saturating_sub(8)/cw,screen.cols()-1)
+        let pos = vt.AbsPoint.new(screen.scrollback_len().saturating_sub(screen.viewport_offset())+row,col)
+        if down {
+            d.tabs[t].focus = j
+            d.anchor = .Some(pos)
+            d.dragging = true
+            d.tabs[t].panes[j].vtstate.clear_selection()
+        } else if d.anchor is .Some(anchor) {
+            d.tabs[t].panes[j].vtstate.set_selection(vt.Selection { anchor, focus: pos, kind: .Char })
+        }
+        d.refresh = true
+        return
+    }
+}
+
+priv fn keyboard(mut d: Desk, ev: Vec<u64>, w: Handle, shell: str, env: Vec<str>)
+needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+    let t = d.active
+    let i = d.tabs[t].focus
+    let fd = d.tabs[t].panes[i].fd
+    let sym = (ev[2] >> 32).to_u32()
+    let ctrl = (ev[3] & 0xc0) != 0
+    let shift = (ev[3] & 3) != 0
+    let alt = (ev[3] & 0x300) != 0
+    if (ev[0] & 0xffffffff) == 0x303 {
+        let keys = std.bytes.Bytes.with_capacity(32)
+        for j in 12u64..44u64 {
+            let b = ((ev[j/8] >> ((j%8)*8)) & 255).to_u8()
+            if b == 0 { break }
+            keys.push_byte(b)
+        }
+        if d.menu == 2 {
+            if d.query.len() < 128 { d.query.push(keys.to_str() ?? "") }
+            d.refresh = true
+        } else {
+            d.tabs[t].panes[i].vtstate.scroll(.Bottom)
+            send(fd,keys.view_of())?
+        }
+        return
+    }
+    if d.menu != 0 {
+        d.refresh = true
+        if sym == 27 { d.menu = 0 }
+        else if d.menu == 2 && sym == 13 { find_previous(mut d.tabs[t].panes[i],d.query) }
+        else if d.menu == 2 && sym == 8 && !d.query.is_empty() {
+            d.query = d.query[0..d.query.floor_char_boundary(d.query.len()-1)].clone()
+        }
+        return
+    }
+    if ctrl && shift {
+        let id: u64 = match sym {
+            116 | 100 => 10, 119 => 9, 99 => 7, 118 => 8,
+            102 => 6, 101 => 4, 111 => 5, 49 => 1, 50 => 2, 0x33 => 3,
+            _ => 0,
+        }
+        if id != 0 { action(mut d,id,shell,env)?; return }
+        if sym == 112 { d.menu = 1; d.refresh = true; return }
+    }
+    if alt && shift && (sym == 100 || sym == 61 || sym == 45) {
+        action(mut d,if sym == 45 { 5 } else { 4 },shell,env)?
+        return
+    }
+    if ctrl && sym == 9 {
+        let n = d.tabs.len()
+        d.active = (t+if shift { n-1 } else { 1 })%n
+        d.refresh = true
+        return
+    }
+    if alt && sym >= 49 && sym <= 57 && sym.to_u64()-49 < d.tabs.len() {
+        d.active = sym.to_u64()-49
+        d.refresh = true
+        return
+    }
+    if alt && sym >= 1073741903 && sym <= 1073741906 {
+        let back = sym == 1073741904 || sym == 1073741906
+        let n = d.tabs[t].panes.len()
+        if shift {
+            let ratio = d.tabs[t].ratio
+            d.tabs[t].ratio = std.num.clamp(if back { ratio-5 } else { ratio+5 },10,90)
+        } else { d.tabs[t].focus = (i+if back { n-1 } else { 1 })%n }
+        d.refresh = true
+        return
+    }
+    if ctrl && (sym == 61 || sym == 45 || sym == 48) {
+        d.zoom = if sym == 48 { 11 } else if sym == 61 { std.num.min(32,d.zoom+1) } else { std.num.max(8,d.zoom-1) }
+        d.refresh = true
+        return
+    }
+    if sym == 1073741892 || (sym == 13 && alt) {
+        let _ = Window.fullscreen(w,if (Window.flags(w)&1) == 0 { 4097 } else { 0 })
+        return
+    }
+    if shift && (sym == 1073741899 || sym == 1073741902) {
+        d.tabs[t].panes[i].vtstate.scroll(if sym == 1073741899 { .PageUp } else { .PageDown })
+        d.refresh = true
+        return
+    }
+    if ctrl && sym >= 97 && sym <= 122 {
+        send(fd,[(sym-96).to_u8()])?
+    } else {
+        let code = key(sym)
+        if !code.is_empty() { send(fd,code)? }
+    }
+}

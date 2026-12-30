@@ -1,0 +1,108 @@
+namespace insane_terminal
+
+priv fn rect(c: Handle, x: u64, y: u64, w: u64, h: u64, rgb: u32) needs { Window } {
+    ink(c, rgb)
+    Window.box(c, x.to_f64(), y.to_f64(), w.to_f64(), h.to_f64())
+    Window.fill(c)
+}
+
+priv fn label(c: Handle, x: u64, y: u64, text: str, rgb: u32) needs { Window } {
+    if text.is_empty() || text == " " { return }
+    ink(c, rgb)
+    Window.at(c, x.to_f64(), y.to_f64())
+    provide { std.mem.Arena } {
+        Window.text(c, std.ffi.CStr.from_str(text) ?? c"?")
+    }
+}
+
+priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
+    rect(c, 0, 0, width, 40, 0x202020)
+    rect(c, 0, 39, width, 1, 0x3d3d3d)
+    let tw = tab_width(width, d.tabs.len())
+    Window.font(c, c"sans-serif", 0, 0)
+    Window.point_size(c, 13.0)
+    for i in 0..d.tabs.len() {
+        let x = 8 + i*tw
+        let hover = d.mouse_y < 40 && d.mouse_x >= x && d.mouse_x < x+tw
+        if i == d.active || hover {
+            let fill: u32 = if i == d.active { 0x0c0c0c } else { 0x2d2d2d }
+            rect(c, x, 13, tw-2, 27, fill)
+            rect(c, x+7, 6, tw-16, 8, fill)
+            for center in [x+7, x+tw-9] {
+                Window.arc(c, center.to_f64(), 13.0, 7.0, 0.0, 6.284)
+                Window.fill(c)
+            }
+        } else { rect(c, x+tw-2, 14, 1, 18, 0x383838) }
+        if tw >= 78 {
+            label(c, x+10, 27, ">_", 0x60cdff)
+            let p = d.tabs[i].panes[d.tabs[i].focus].name
+            let end = p.floor_char_boundary(std.num.min(p.len(), (tw-62)/9))
+            label(c, x+35, 27, p[0..end], 0xffffff)
+        }
+        if tw >= 48 {
+            if hover && d.mouse_x >= x+tw-30 { rect(c, x+tw-29, 11, 23, 23, 0x454545) }
+            label(c, x+tw-23, 27, "×", 0xe8e8e8)
+        }
+    }
+    let plus = 8+tw*d.tabs.len()
+    Window.point_size(c, 18.0)
+    label(c, plus+9, 28, "+", 0xffffff)
+    rect(c, plus+34, 14, 1, 17, 0x494949)
+    label(c, plus+41, 25, "⌄", 0xffffff)
+    if d.menu == 0 { return }
+    Window.point_size(c, 13.0)
+    let mx = std.num.min(plus, width.saturating_sub(256))
+    if d.menu == 2 {
+        rect(c, mx, 42, 250, 40, 0x383838)
+        label(c, mx+12, 67, "Buscar: ${d.query}", 0xffffff)
+        return
+    }
+    let items: Vec<str> = ["Zsh", "Bash", "Shell POSIX", "Dividir verticalmente", "Dividir horizontalmente", "Buscar", "Copiar", "Pegar", "Cerrar panel"]
+    rect(c, mx, 40, 252, items.len()*32+10, 0x3e3e3e)
+    rect(c, mx+1, 41, 250, items.len()*32+8, 0x2c2c2c)
+    for i in 0..items.len() {
+        let y = 45+i*32
+        if d.mouse_y >= y && d.mouse_y < y+32 && d.mouse_x >= mx && d.mouse_x < mx+252 {
+            rect(c, mx+5, y, 242, 32, 0x454545)
+        }
+        label(c, mx+16, y+21, items[i], 0xffffff)
+    }
+}
+
+priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bool) needs { Window } {
+    let (cw,ch) = grid(zoom)
+    Window.font(c, c"Hack Nerd Font Mono", 0, 0)
+    Window.point_size(c, zoom.to_f64()*4.0/3.0)
+    let cursor = p.vtstate.cursor()
+    let offset = p.vtstate.viewport_offset()
+    let top = p.vtstate.scrollback_len().saturating_sub(offset)
+    for y in 0..p.vtstate.rows() {
+        if !full && y != p.last_cursor && y != cursor.row && !p.vtstate.is_dirty(y) { continue }
+        let py = a.y+6+y*ch
+        for x in 0..p.vtstate.cols() {
+            let px = a.x+8+x*cw
+            let style = p.vtstate.style_at(y,x)
+            let fg = color(p.vtstate, style.fg(), 0xcccccc)
+            let bg = color(p.vtstate, style.bg(), 0x0c0c0c)
+            if p.vtstate.selection() is .Some(sel) {
+                let pos = (top+y)*65536+x
+                let start = sel.anchor.abs_row*65536+sel.anchor.col
+                let end = sel.focus.abs_row*65536+sel.focus.col
+                if pos >= std.num.min(start,end) && pos <= std.num.max(start,end) { bg = 0x37577e }
+            }
+            rect(c, px, py, cw, ch, bg)
+            label(c, px, py+ch-3, p.vtstate.grapheme_at(y,x), fg)
+        }
+    }
+    if active && cursor.visible && offset == 0 {
+        rect(c, a.x+8+cursor.col*cw, a.y+6+cursor.row*ch, 2, ch, 0xffffff)
+    }
+    let total = p.vtstate.scrollback_len()+p.vtstate.rows()
+    let track = a.h.saturating_sub(8)
+    let thumb = std.num.min(track,std.num.max(12,track*p.vtstate.rows()/total))
+    let shift = (track-thumb)*offset/std.num.max(1,p.vtstate.scrollback_len())
+    rect(c, a.x+a.w-8, a.y+4, 4, track, 0x191919)
+    rect(c, a.x+a.w-8, a.y+4+track-thumb-shift, 4, thumb, 0x717171)
+    p.vtstate.clear_dirty()
+    p.last_cursor = cursor.row
+}

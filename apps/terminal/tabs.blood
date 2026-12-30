@@ -1,0 +1,116 @@
+namespace insane_terminal
+
+priv struct Pane {
+    fd: i32,
+    pid: i32,
+    vtstate: vt.Terminal,
+    name: str,
+    dead: bool = false,
+    last_cursor: u64 = 0,
+}
+
+priv struct Tab {
+    panes: Vec<Pane>,
+    focus: u64 = 0,
+    stacked: bool = false,
+    ratio: u64 = 50,
+}
+
+priv struct Desk {
+    tabs: Vec<Tab>,
+    active: u64 = 0,
+    menu: u64 = 0,
+    mouse_x: u64 = 0,
+    mouse_y: u64 = 0,
+    dragging: bool = false,
+    drag_tab: bool = false,
+    anchor: Option<vt.AbsPoint> = .None,
+    zoom: u64 = 11,
+    refresh: bool = true,
+    query: str = "",
+}
+
+priv fn spawn_pane(argv: Vec<str>, env: Vec<str>) -> Pane needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+    let fd: i32 = -1
+    let pid = Unix.spawn(mut fd, .None, .None, Size { rows: 28, cols: 96, width: 0, height: 0 })
+    if pid < 0 { fail std.sys.io_of(std.os.EIO, "forkpty") }
+    if pid == 0 {
+        let _ = std.sys.ProcSys.execve(argv[0], argv, env) ?? -1
+        Unix.stop(127)
+    }
+    let _ = Unix.cloexec(fd, 2, 1)
+    let parts = argv[0].split("/")
+    Pane { fd, pid, vtstate: vt.Terminal.new(28, 96), name: parts[parts.len()-1].clone() }
+}
+
+priv fn release_pane(p: Pane) needs { Unix } {
+    let _ = Unix.close(p.fd)
+    let status: i32 = 0
+    let _ = Unix.reap(p.pid, mut status, 1)
+}
+
+priv fn cleanup(d: Desk) needs { Unix } {
+    for tab in d.tabs {
+        for p in tab.panes { release_pane(p) }
+    }
+}
+
+priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
+    if t >= d.tabs.len() || i >= d.tabs[t].panes.len() { return }
+    release_pane(d.tabs[t].panes[i])
+    let _ = d.tabs[t].panes.remove(i) ?? return
+    let count = d.tabs[t].panes.len()
+    if count == 0 {
+        let _ = d.tabs.remove(t) ?? return
+        if d.active > t || d.active >= d.tabs.len() { d.active = d.active.saturating_sub(1) }
+    } else {
+        d.tabs[t].focus = std.num.min(d.tabs[t].focus, count-1)
+    }
+    d.menu = 0
+    d.dragging = false
+    d.refresh = true
+}
+
+priv fn open_pane(mut d: Desk, shell: str, env: Vec<str>, split: u64)
+needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+    let t = d.active
+    if split == 0 && d.tabs.len() >= 16 { return }
+    if split != 0 && d.tabs[t].panes.len() >= 16 { return }
+    let p = spawn_pane([shell.clone()], env)?
+    if split == 0 {
+        d.active = d.tabs.len()
+        d.tabs.push(Tab { panes: [move p] })
+    } else {
+        d.tabs[t].stacked = split == 2
+        d.tabs[t].focus = d.tabs[t].panes.len()
+        d.tabs[t].panes.push(move p)
+    }
+    d.menu = 0
+    d.refresh = true
+}
+
+@derive(Copy)
+priv struct Area { x: u64, y: u64, w: u64, h: u64 }
+
+priv fn area(t: Tab, i: u64, w: u64, h: u64) -> Area {
+    let n = t.panes.len()
+    let span = if t.stacked { h-40 } else { w }
+    let a = if n == 2 && i == 1 { span*t.ratio/100 } else { span*i/n }
+    let b = if n == 2 && i == 0 { span*t.ratio/100 } else { span*(i+1)/n }
+    if t.stacked { Area { x: 0, y: 40+a, w, h: b-a } }
+    else { Area { x: a, y: 40, w: b-a, h: h-40 } }
+}
+
+priv fn tab_width(w: u64, n: u64) -> u64 {
+    std.num.clamp(w.saturating_sub(79)/std.num.max(n, 1), 24, 240)
+}
+
+priv fn grid(zoom: u64) -> (u64, u64) {
+    ((zoom*84+50)/100, (zoom*5+1)/3)
+}
+
+test "tab widths reserve profile controls and compact on narrow windows" {
+    assert tab_width(980, 1) == 240
+    assert tab_width(980, 8)*8 + 79 <= 980
+    assert grid(11) == (9u64, 18u64)
+}

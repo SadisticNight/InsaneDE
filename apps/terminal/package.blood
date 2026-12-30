@@ -6,7 +6,7 @@ Package {
         Dep { name: "vt", source: .Blood }
     ]
     ffi: Ffi {
-        symbols: ["SDL_*", "cairo_*", "forkpty", "_exit", "ioctl", "poll", "close", "waitpid"]
+        symbols: ["SDL_*", "cairo_*", "forkpty", "_exit", "ioctl", "poll", "close", "waitpid", "fcntl", "strlen", "memcpy"]
         linux: Link { libs: ["SDL2", "cairo"] }
     }
 }

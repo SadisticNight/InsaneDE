@@ -5,6 +5,14 @@ namespace insane_terminal
 priv struct Handle { priv raw: u64 }
 
 priv extern service Window {
+    fn clip(text: std.ffi.CStr) -> i32 = "SDL_SetClipboardText"
+    fn paste() -> Option<Handle> = "SDL_GetClipboardText"
+    fn free(data: Handle) = "SDL_free"
+    fn length(data: Handle) -> u64 = "strlen"
+    fn load(@ptr mut dest: [u8], src: Handle, count: u64) -> Handle = "memcpy"
+    fn arc(c: Handle, x: f64, y: f64, radius: f64, start: f64, end: f64) = "cairo_arc"
+    fn fullscreen(w: Handle, flags: u32) -> i32 = "SDL_SetWindowFullscreen"
+    fn flags(w: Handle) -> u32 = "SDL_GetWindowFlags"
     fn init(flags: u32) -> i32 = "SDL_Init"
     fn quit() = "SDL_Quit"
     fn open(title: std.ffi.CStr, x: i32, y: i32, w: i32, h: i32, flags: u32) -> Option<Handle> = "SDL_CreateWindow"
@@ -38,20 +46,6 @@ priv fn ink(c: Handle, value: u32) needs { Window } {
     Window.rgb(c, (value >> 16).to_f64()/255.0, ((value >> 8) & 255).to_f64()/255.0, (value & 255).to_f64()/255.0)
 }
 
-priv fn draw_cell(c: Handle, x: u64, y: u64, fg: u32, bg: u32, text: str) needs { Window } {
-    let left = (10 + x * 10).to_f64()
-    let top = (10 + y * 20).to_f64()
-    ink(c, bg)
-    Window.box(c, left, top, 10.0, 20.0)
-    Window.fill(c)
-    if text.is_empty() || text == " " { return }
-    ink(c, fg)
-    Window.at(c, left, top + 16.0)
-    provide { std.mem.Arena } {
-        let glyph = std.ffi.CStr.from_str(text) ?? c"?"
-        Window.text(c, glyph)
-    }
-}
 
 // SDL2 Linux little-endian event layout. Text begins at byte 12.
 priv fn key(sym: u32) -> str {
