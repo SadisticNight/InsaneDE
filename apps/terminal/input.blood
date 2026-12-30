@@ -1,6 +1,8 @@
 namespace insane_terminal
 
-priv fn clipboard(p: Pane, paste: bool) needs { Window, std.os.Libc } fails { std.sys.IoError } {
+priv fn clipboard(mut d: Desk, paste: bool) needs { Window, std.os.Libc } fails { std.sys.IoError } {
+    let t = d.active
+    let i = d.tabs[t].focus
     if paste {
         let .Some(data) = Window.paste() else { return }
         defer Window.free(data)
@@ -9,11 +11,16 @@ priv fn clipboard(p: Pane, paste: bool) needs { Window, std.os.Libc } fails { st
         let buf = Vec.filled(n, 0u8)
         let _ = Window.load(mut buf,data,n)
         let text = std.text.from_utf8_slice(buf) ?? ""
-        if text.contains("\x1b") || text.contains("\n") || text.contains("\r") { return }
-        let encoded = p.vtstate.encode_paste(text)
-        send(p.fd, encoded.view_of())?
+        if text.contains("\x1b") { return }
+        if text.contains("\n") || text.contains("\r") {
+            d.pending = text.clone()
+            popup(mut d,8,40,40)
+            return
+        }
+        let encoded = d.tabs[t].panes[i].vtstate.encode_paste(text)
+        send(d.tabs[t].panes[i].fd, encoded.view_of())?
     } else {
-        let text = p.vtstate.selected_text()
+        let text = d.tabs[t].panes[i].vtstate.selected_text()
         if text.is_empty() { return }
         provide { std.mem.Arena } {
             let _ = Window.clip(std.ffi.CStr.from_str(text) ?? c"")
@@ -47,15 +54,46 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
     let i = d.tabs[t].focus
     d.refresh = true
     d.menu = 0
+    let preferred = profile_path(d.profile,shell)
     match id {
         1 => open_pane(mut d,"/usr/bin/zsh",env,0)?,
         2 => open_pane(mut d,"/bin/bash",env,0)?,
         3 => open_pane(mut d,"/bin/sh",env,0)?,
-        4 | 5 => open_pane(mut d,shell,env,id-3)?,
-        6 => { d.menu = 2; d.query = "" },
-        7 | 8 => clipboard(d.tabs[t].panes[i],id == 8)?,
+        4 | 5 => open_pane(mut d,preferred,env,id-3)?,
+        6 => popup(mut d,2,40,40),
+        7 | 8 => clipboard(mut d,id == 8)?,
         9 => close_at(mut d,t,i),
-        10 => open_pane(mut d,shell,env,0)?,
+        10 => open_pane(mut d,preferred,env,0)?,
+        11 => {
+            let name = d.tabs[t].panes[i].name
+            let path = match name { "bash" => "/bin/bash", "zsh" => "/usr/bin/zsh", "sh" => "/bin/sh", _ => preferred.clone() }
+            open_pane(mut d,path,env,0)?
+        },
+        12 => popup(mut d,7,40,40),
+        13 => {
+            while d.tabs[t].panes.len() > 1 { close_at(mut d,t,0) }
+            close_at(mut d,t,0)
+        },
+        14 => {
+            while d.tabs.len() > 1 {
+                let other = if d.active == 0 { 1u64 } else { 0u64 }
+                close_at(mut d,other,0)
+            }
+        },
+        15 => popup(mut d,6,40,40),
+        16 => popup(mut d,3,40,40),
+        17 | 18 | 19 | 20 => {
+            if id == 20 { d.profile = (d.profile+1)%4 }
+            else { d.zoom = if id == 17 { std.num.min(32,d.zoom+1) } else if id == 18 { std.num.max(8,d.zoom-1) } else { 11 } }
+            d.save = true
+            popup(mut d,6,40,40)
+        },
+        21 => { d.pending = "" },
+        22 => {
+            let encoded = d.tabs[t].panes[i].vtstate.encode_paste(d.pending)
+            d.pending = ""
+            send(d.tabs[t].panes[i].fd,encoded.view_of())?
+        },
         _ => (),
     }
 }
@@ -80,31 +118,35 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
     if kind == 0x402 {
         d.dragging = false
         d.drag_tab = false
-        d.resizing = false
+        d.resizing = 0
         return
     }
     let tw = tab_width(w,d.tabs.len())
     let plus = 8 + tw*d.tabs.len()
     if d.menu != 0 {
         if !down { return }
-        let mx = std.num.min(plus,w.saturating_sub(256))
-        if d.menu == 1 && x >= mx && x < mx+252 && y >= 45 && y < 333 {
-            action(mut d,(y-45)/32+1,shell,env)?
-        } else { d.menu = 0 }
+        let ids = entries(d.menu,d.query)
+        let start = (d.choice+1).saturating_sub(visible(d))
+        let row = y.saturating_sub(d.my+40)/32
+        if x >= d.mx && x < d.mx+296 && y >= d.my+40 && row < visible(d) && start+row < ids.len() && button == 1 {
+            action(mut d,ids[start+row],shell,env)?
+        } else { d.menu = 0; d.pending = "" }
         return
     }
-    if d.tabs[t].panes.len() == 2 && (d.resizing || (down && button == 1 && y >= 40)) {
-        let stacked = d.tabs[t].stacked
-        let span = if stacked { h.saturating_sub(40) } else { w }
-        let pos = if stacked { y.saturating_sub(40) } else { x }
-        let divider = span*d.tabs[t].ratio/100
-        if span > 0 && (d.resizing || (pos+5 >= divider && pos <= divider+5)) {
-            d.resizing = true
-            let ratio = std.num.clamp(pos*100/span,10,90)
-            if ratio != d.tabs[t].ratio {
-                d.tabs[t].ratio = ratio
-                d.refresh = true
-            }
+    if d.resizing != 0 || (down && button == 1 && y >= 40) {
+        for k in 0..d.tabs[t].cuts.len() {
+            let cut = d.tabs[t].cuts[k]
+            let a = bounds(d.tabs[t].cuts,cut.parent,w,h)
+            let span = if cut.stacked { a.h } else { a.w }
+            let pos = if cut.stacked { y.saturating_sub(a.y) } else { x.saturating_sub(a.x) }
+            let divider = span*cut.ratio/100
+            if span == 0 { continue }
+            if d.resizing == 0 {
+                if x < a.x || y < a.y || x >= a.x+a.w || y >= a.y+a.h || pos+5 < divider || pos > divider+5 { continue }
+            } else if d.resizing != cut.parent { continue }
+            d.resizing = cut.parent
+            d.tabs[t].cuts[k].ratio = std.num.clamp(pos*100/span,10,90)
+            d.refresh = true
             return
         }
     }
@@ -121,14 +163,14 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
                 } else {
                     d.active = tab
                     d.drag_tab = button == 1
-                    if button == 3 { d.menu = 1 }
+                    if button == 3 { popup(mut d,4,x,y) }
                 }
             }
         } else if down && x < plus+34 { action(mut d,10,shell,env)? }
-        else if down && x < plus+64 { d.menu = 1 }
+        else if down && x < plus+64 { popup(mut d,1,plus,40) }
         return
     }
-    if down && button == 3 { d.menu = 1; d.refresh = true; return }
+
     if !down && !d.dragging { return }
     let (cw,ch) = grid(d.zoom)
     for j in 0..d.tabs[t].panes.len() {
@@ -141,6 +183,7 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
         let pos = vt.AbsPoint.new(screen.scrollback_len().saturating_sub(screen.viewport_offset())+row,col)
         if down {
             d.tabs[t].focus = j
+            if button == 3 { popup(mut d,5,x,y); return }
             d.anchor = .Some(pos)
             d.dragging = true
             d.tabs[t].panes[j].vtstate.clear_selection()
@@ -168,10 +211,12 @@ needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
             if b == 0 { break }
             keys.push_byte(b)
         }
-        if d.menu == 2 {
+        if d.menu == 2 || d.menu == 3 || d.menu == 7 {
+            d.choice = 0
             if d.query.len() < 128 { d.query.push(keys.to_str() ?? "") }
             d.refresh = true
         } else {
+            if d.menu != 0 { return }
             d.tabs[t].panes[i].vtstate.scroll(.Bottom)
             send(fd,keys.view_of())?
         }
@@ -179,21 +224,30 @@ needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     }
     if d.menu != 0 {
         d.refresh = true
-        if sym == 27 { d.menu = 0 }
-        else if d.menu == 2 && sym == 13 { find_previous(mut d.tabs[t].panes[i],d.query) }
-        else if d.menu == 2 && sym == 8 && !d.query.is_empty() {
+        let ids = entries(d.menu,d.query)
+        if sym == 27 { d.menu = 0; d.pending = "" }
+        else if sym == 13 {
+            if d.menu == 2 { find_previous(mut d.tabs[t].panes[i],d.query) }
+            else if d.menu == 7 { d.tabs[t].title = d.query.clone(); d.menu = 0 }
+            else if d.choice < ids.len() { action(mut d,ids[d.choice],shell,env)? }
+        } else if sym == 8 && !d.query.is_empty() {
             d.query = d.query[0..d.query.floor_char_boundary(d.query.len()-1)].clone()
+            d.choice = 0
+        } else if !ids.is_empty() && (sym == 1073741906 || sym == 1073741905) {
+            d.choice = (d.choice+if sym == 1073741906 { ids.len()-1 } else { 1 })%ids.len()
         }
         return
     }
+    if ctrl && sym == 44 { popup(mut d,6,40,40); return }
+    if shift && sym == 1073741897 { action(mut d,8,shell,env)?; return }
     if ctrl && shift {
         let id: u64 = match sym {
-            116 | 100 => 10, 119 => 9, 99 => 7, 118 => 8,
+            116 => 10, 100 => 11, 119 => 9, 99 => 7, 118 => 8,
             102 => 6, 101 => 4, 111 => 5, 49 => 1, 50 => 2, 0x33 => 3,
             _ => 0,
         }
         if id != 0 { action(mut d,id,shell,env)?; return }
-        if sym == 112 { d.menu = 1; d.refresh = true; return }
+        if sym == 112 { popup(mut d,3,40,40); return }
     }
     if alt && shift && (sym == 100 || sym == 61 || sym == 45) {
         action(mut d,if sym == 45 { 5 } else { 4 },shell,env)?
@@ -212,15 +266,34 @@ needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     }
     if alt && sym >= 1073741903 && sym <= 1073741906 {
         let back = sym == 1073741904 || sym == 1073741906
-        let n = d.tabs[t].panes.len()
-        if shift {
-            let ratio = d.tabs[t].ratio
-            d.tabs[t].ratio = std.num.clamp(if back { ratio-5 } else { ratio+5 },10,90)
-        } else { d.tabs[t].focus = (i+if back { n-1 } else { 1 })%n }
+        let vertical = sym >= 1073741905
+        let node = d.tabs[t].panes[i].node
+        let k = d.tabs[t].cuts.len()
+        while k > 0 {
+            k -= 1
+            let cut = d.tabs[t].cuts[k]
+            if node != cut.first && node != cut.second { continue }
+            if cut.stacked == vertical && (shift || back == (node == cut.second)) {
+                if shift {
+                    d.tabs[t].cuts[k].ratio = std.num.clamp(if back { cut.ratio-5 } else { cut.ratio+5 },10,90)
+                } else {
+                    let target = if back { cut.first } else { cut.second }
+                    for child in d.tabs[t].cuts {
+                        if child.parent == target { target = if back && child.stacked == vertical { child.second } else { child.first } }
+                    }
+                    for j in 0..d.tabs[t].panes.len() {
+                        if d.tabs[t].panes[j].node == target { d.tabs[t].focus = j }
+                    }
+                }
+                break
+            }
+            node = cut.parent
+        }
         d.refresh = true
         return
     }
     if ctrl && (sym == 61 || sym == 45 || sym == 48) {
+        d.save = true
         d.zoom = if sym == 48 { 11 } else if sym == 61 { std.num.min(32,d.zoom+1) } else { std.num.max(8,d.zoom-1) }
         d.refresh = true
         return

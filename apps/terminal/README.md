@@ -27,7 +27,12 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 - `printf 'hello\r\033[32mH' | insane-terminal --snapshot` devuelve Hello sin abrir una ventana.
 
 - Ctrl+Shift+T abre una pestaña. Ctrl+Tab cambia de pestaña. Ctrl+Shift+W cierra el panel activo.
-- Ctrl+Shift+E y Ctrl+Shift+O dividen la vista. Alt+flechas cambia el foco. Con dos paneles se puede arrastrar el separador.
+- Ctrl+Shift+E y Ctrl+Shift+O dividen la vista. Alt+flechas cambia el foco.
 - Ctrl+Shift+F abre la búsqueda. Enter busca y Escape sale.
 
-El pegado se limita a una línea y las divisiones de cada pestaña comparten eje. Faltan ajustes persistentes. La terminal repinta filas modificadas y comprueba eventos cada 8 ms en reposo. Queda pendiente medir fluidez, memoria y consumo.
+- Ctrl+Shift+P abre la paleta. Escribí para filtrar y usá flechas y Enter para elegir.
+- Ctrl+, permite cambiar el perfil inicial y el zoom. Se guardan en `$XDG_CONFIG_HOME/insane-terminal/settings` o en `~/.config/insane-terminal/settings`.
+- Clic derecho sobre una pestaña o panel abre su menú. Las divisiones se anidan y cada separador se puede arrastrar.
+- Ctrl+Shift+V y Shift+Insert piden confirmación para varias líneas. La opción inicial cancela. Usá flecha abajo y Enter para aceptar.
+
+La interfaz usa OpenMono Kinky. Instalar la familia desde [OpenMono](https://github.com/anomalyco/openmono/releases/tag/v1.002) para obtener las métricas previstas. Cairo usa una fuente de sustitución si falta. El bucle espera hasta 8 ms en reposo. La equivalencia de latencia con rx-terminal requiere medición comparativa.

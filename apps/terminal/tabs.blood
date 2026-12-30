@@ -1,6 +1,7 @@
 namespace insane_terminal
 
 priv struct Pane {
+    node: u64 = 1,
     fd: i32,
     pid: i32,
     vtstate: vt.Terminal,
@@ -12,7 +13,17 @@ priv struct Pane {
 priv struct Tab {
     panes: Vec<Pane>,
     focus: u64 = 0,
-    stacked: bool = false,
+    cuts: Vec<Cut> = [],
+    serial: u64 = 1,
+    title: str = "",
+}
+
+@derive(Copy)
+priv struct Cut {
+    parent: u64,
+    first: u64,
+    second: u64,
+    stacked: bool,
     ratio: u64 = 50,
 }
 
@@ -24,7 +35,16 @@ priv struct Desk {
     mouse_y: u64 = 0,
     dragging: bool = false,
     drag_tab: bool = false,
-    resizing: bool = false,
+    resizing: u64 = 0,
+    choice: u64 = 0,
+    pending: str = "",
+    profile: u64 = 0,
+    save: bool = false,
+    config: str = "",
+    width: u64 = 892,
+    height: u64 = 556,
+    mx: u64 = 0,
+    my: u64 = 40,
     anchor: Option<vt.AbsPoint> = .None,
     zoom: u64 = 11,
     refresh: bool = true,
@@ -58,6 +78,21 @@ priv fn cleanup(d: Desk) needs { Unix } {
 
 priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
     if t >= d.tabs.len() || i >= d.tabs[t].panes.len() { return }
+    let node = d.tabs[t].panes[i].node
+    for k in 0..d.tabs[t].cuts.len() {
+        let cut = d.tabs[t].cuts[k]
+        if cut.first != node && cut.second != node { continue }
+        let other = if cut.first == node { cut.second } else { cut.first }
+        for j in 0..d.tabs[t].panes.len() {
+            if d.tabs[t].panes[j].node == other { d.tabs[t].panes[j].node = cut.parent }
+        }
+        for j in 0..d.tabs[t].cuts.len() {
+            if d.tabs[t].cuts[j].parent == other { d.tabs[t].cuts[j].parent = cut.parent }
+        }
+        let _ = d.tabs[t].cuts.remove(k) ?? return
+        break
+    }
+    if d.tabs[t].focus > i { d.tabs[t].focus -= 1 }
     release_pane(d.tabs[t].panes[i])
     let _ = d.tabs[t].panes.remove(i) ?? return
     let count = d.tabs[t].panes.len()
@@ -69,7 +104,7 @@ priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
     }
     d.menu = 0
     d.dragging = false
-    d.resizing = false
+    d.resizing = 0
     d.refresh = true
 }
 
@@ -83,7 +118,14 @@ needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         d.active = d.tabs.len()
         d.tabs.push(Tab { panes: [move p] })
     } else {
-        d.tabs[t].stacked = split == 2
+        let f = d.tabs[t].focus
+        let parent = d.tabs[t].panes[f].node
+        let first = d.tabs[t].serial+1
+        let second = first+1
+        d.tabs[t].serial = second
+        d.tabs[t].cuts.push(Cut { parent, first, second, stacked: split == 2 })
+        d.tabs[t].panes[f].node = first
+        p.node = second
         d.tabs[t].focus = d.tabs[t].panes.len()
         d.tabs[t].panes.push(move p)
     }
@@ -95,12 +137,42 @@ needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
 priv struct Area { x: u64, y: u64, w: u64, h: u64 }
 
 priv fn area(t: Tab, i: u64, w: u64, h: u64) -> Area {
-    let n = t.panes.len()
-    let span = if t.stacked { h-40 } else { w }
-    let a = if n == 2 && i == 1 { span*t.ratio/100 } else { span*i/n }
-    let b = if n == 2 && i == 0 { span*t.ratio/100 } else { span*(i+1)/n }
-    if t.stacked { Area { x: 0, y: 40+a, w, h: b-a } }
-    else { Area { x: a, y: 40, w: b-a, h: h-40 } }
+    bounds(t.cuts,t.panes[i].node,w,h)
+}
+
+priv fn bounds(cuts: Vec<Cut>, node: u64, w: u64, h: u64) -> Area {
+    let a = Area { x: 0, y: 40, w, h: h.saturating_sub(40) }
+    let id = node
+    let path = 0u64
+    let k = cuts.len()
+    while k > 0 {
+        k -= 1
+        let cut = cuts[k]
+        if cut.first == id || cut.second == id {
+            path |= (if cut.first == id { 1u64 } else { 2u64 }) << (2*k)
+            id = cut.parent
+        }
+    }
+    for j in 0..cuts.len() {
+        let side = (path >> (2*j)) & 3
+        if side == 0 { continue }
+        let cut = cuts[j]
+        if cut.stacked {
+            let top = a.h*cut.ratio/100
+            if side == 1 { a.h = top } else { a.y += top; a.h -= top }
+        } else {
+            let left = a.w*cut.ratio/100
+            if side == 1 { a.w = left } else { a.x += left; a.w -= left }
+        }
+    }
+    a
+}
+
+test "mixed axis cuts preserve the untouched sibling" {
+    let cuts: Vec<Cut> = [Cut { parent: 1, first: 2, second: 3, stacked: false },Cut { parent: 3, first: 4, second: 5, stacked: true }]
+    let a = bounds(cuts,5,800,640)
+    assert a.x == 400 && a.y == 340 && a.h == 300 && a.w == 400
+    assert bounds(cuts,2,800,640).h == 600
 }
 
 priv fn tab_width(w: u64, n: u64) -> u64 {

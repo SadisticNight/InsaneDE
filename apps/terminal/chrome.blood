@@ -19,7 +19,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     rect(c, 0, 0, width, 40, 0x202020)
     rect(c, 0, 39, width, 1, 0x3d3d3d)
     let tw = tab_width(width, d.tabs.len())
-    Window.font(c, c"sans-serif", 0, 0)
+    Window.font(c, c"OpenMono Kinky", 0, 0)
     Window.point_size(c, 13.0)
     for i in 0..d.tabs.len() {
         let x = 8 + i*tw
@@ -35,7 +35,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
         } else { rect(c, x+tw-2, 14, 1, 18, 0x383838) }
         if tw >= 78 {
             label(c, x+10, 27, ">_", 0x60cdff)
-            let p = d.tabs[i].panes[d.tabs[i].focus].name
+            let p = if d.tabs[i].title.is_empty() { d.tabs[i].panes[d.tabs[i].focus].name.clone() } else { d.tabs[i].title.clone() }
             let end = p.floor_char_boundary(std.num.min(p.len(), (tw-62)/9))
             label(c, x+35, 27, p[0..end], 0xffffff)
         }
@@ -51,27 +51,35 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     for k in 0..5 { rect(c, plus+41+k, 20+k, 10-2*k, 1, 0xffffff) }
     if d.menu == 0 { return }
     Window.point_size(c, 13.0)
-    let mx = std.num.min(plus, width.saturating_sub(256))
-    if d.menu == 2 {
-        rect(c, mx, 42, 250, 40, 0x383838)
-        label(c, mx+12, 67, "Buscar: ${d.query}", 0xffffff)
-        return
+    let mx = d.mx
+    let my = d.my
+    let ids = entries(d.menu,d.query)
+    let limit = visible(d)
+    let first = (d.choice+1).saturating_sub(limit)
+    let count = std.num.min(limit,ids.len())
+    let profile = if d.profile == 0 { "Sistema" } else { caption(d.profile) }
+    let title = match d.menu {
+        1 => "Perfiles", 2 => "Buscar: ${d.query}", 3 => "> ${d.query}",
+        4 => "Pestaña", 5 => "Panel", 6 => "${profile}   ·   ${d.zoom} pt",
+        7 => "Nombre: ${d.query}", 8 => "¿Pegar varias líneas?",
+        _ => "Error al guardar ajustes",
     }
-    let items: Vec<str> = ["Zsh", "Bash", "Shell POSIX", "Dividir verticalmente", "Dividir horizontalmente", "Buscar", "Copiar", "Pegar", "Cerrar panel"]
-    rect(c, mx, 40, 252, items.len()*32+10, 0x3e3e3e)
-    rect(c, mx+1, 41, 250, items.len()*32+8, 0x2c2c2c)
-    for i in 0..items.len() {
-        let y = 45+i*32
-        if d.mouse_y >= y && d.mouse_y < y+32 && d.mouse_x >= mx && d.mouse_x < mx+252 {
-            rect(c, mx+5, y, 242, 32, 0x454545)
+    rect(c,mx,my,296,44+count*32,0x444444)
+    rect(c,mx+1,my+1,294,42+count*32,0x252525)
+    label(c,mx+12,my+25,title[0..title.floor_char_boundary(std.num.min(33,title.len()))],0xeeeeee)
+    for i in 0..count {
+        let y = my+40+i*32
+        if i+first == d.choice || (d.mouse_y >= y && d.mouse_y < y+32 && d.mouse_x >= mx && d.mouse_x < mx+296) {
+            rect(c,mx+4,y,288,32,0x454545)
         }
-        label(c, mx+16, y+21, items[i], 0xffffff)
+        label(c,mx+14,y+21,caption(ids[first+i]),0xffffff)
     }
 }
 
 priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bool) needs { Window } {
+    if a.w < 32 || a.h < 24 { return }
     let (cw,ch) = grid(zoom)
-    Window.font(c, c"Hack Nerd Font Mono", 0, 0)
+    Window.font(c, c"OpenMono Kinky", 0, 0)
     Window.point_size(c, zoom.to_f64()*4.0/3.0)
     let cursor = p.vtstate.cursor()
     let offset = p.vtstate.viewport_offset()

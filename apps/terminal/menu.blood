@@ -1,0 +1,72 @@
+namespace insane_terminal
+
+priv fn profile_path(id: u64, shell: str) -> str {
+    match id { 1 => "/usr/bin/zsh", 2 => "/bin/bash", 3 => "/bin/sh", _ => shell.clone() }
+}
+
+priv fn caption(id: u64) -> str {
+    match id {
+        1 => "Zsh", 2 => "Bash", 3 => "Shell POSIX",
+        4 => "Dividir verticalmente", 5 => "Dividir horizontalmente",
+        6 => "Buscar", 7 => "Copiar", 8 => "Pegar", 9 => "Cerrar panel",
+        10 => "Nueva pestaña", 11 => "Duplicar pestaña", 12 => "Renombrar pestaña",
+        13 => "Cerrar pestaña", 14 => "Cerrar las otras pestañas",
+        15 => "Configuración", 16 => "Paleta de comandos",
+        17 => "Aumentar tamaño de letra", 18 => "Reducir tamaño de letra",
+        19 => "Restablecer tamaño", 20 => "Cambiar perfil inicial",
+        21 => "Cancelar", 22 => "Pegar varias líneas",
+        _ => "",
+    }
+}
+
+priv fn entries(menu: u64, query: str) -> Vec<u64> {
+    let ids: Vec<u64> = match menu {
+        1 => [1,2,3,10,4,5,16,15],
+        3 => [10,11,12,4,5,6,7,8,15,17,18,19,9,13,14,1,2,3],
+        4 => [11,12,4,5,14,13],
+        5 => [7,8,6,4,5,16,15,9],
+        6 => [20,17,18,19],
+        8 => [21,22],
+        _ => [],
+    }
+    if menu != 3 || query.is_empty() { return ids }
+    let found: Vec<u64> = []
+    let needle = std.text.ascii_lower_str(query)
+    for id in ids {
+        if std.text.ascii_lower_str(caption(id)).contains(needle) { found.push(id) }
+    }
+    found
+}
+
+priv fn popup(mut d: Desk, menu: u64, x: u64, y: u64) {
+    d.menu = menu
+    d.choice = 0
+    d.query = ""
+    d.mx = std.num.min(x,d.width.saturating_sub(300))
+    d.my = std.num.min(y,d.height.saturating_sub(48+32*std.num.min(10,entries(menu,"").len())))
+    d.refresh = true
+}
+
+priv fn visible(d: Desk) -> u64 {
+    std.num.clamp(d.height.saturating_sub(d.my+48)/32,1,10)
+}
+
+priv fn store_settings(d: Desk) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if d.config.is_empty() { return }
+    std.sys.Fs.make_dir_all(d.config)?
+    let value = "zoom=${d.zoom}\nprofile=${d.profile}\n"
+    std.sys.Fs.write_atomic("${d.config}/settings",value)?
+}
+
+priv fn restore(mut d: Desk, data: str) {
+    for line in data.split("\n") {
+        if line.starts_with("zoom=") { d.zoom = std.num.clamp(std.num.parse_u64(line[5..line.len()]) ?? 11,8,32) }
+        if line.starts_with("profile=") { d.profile = std.num.parse_u64(line[8..line.len()]) ?? 0 }
+    }
+    if d.profile > 3 { d.profile = 0 }
+}
+
+test "palette filtering maps a label back to its action" {
+    let hits = entries(3,"HORIZ")
+    assert hits.len() == 1 && hits[0] == 5
+}
