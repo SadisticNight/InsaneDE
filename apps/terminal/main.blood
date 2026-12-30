@@ -1,15 +1,5 @@
 namespace insane_terminal
 
-priv extern service Window {
-    fn open() -> i32 = "ins_open"
-    fn next(fd: i32, mut keys: [u8]) -> i32 = "ins_next"
-    fn width() -> u64 = "ins_width"
-    fn height() -> u64 = "ins_height"
-    fn cell(x: u64, y: u64, fg: u32, bg: u32, text: [u8]) = "ins_cell"
-    fn present(x: u64, y: u64) = "ins_present"
-    fn close() = "ins_close"
-}
-
 priv fn color(t: vt.Terminal, c: vt.Color, fallback: u32) -> u32 {
     let rgb = match c {
         .Default => return fallback,
@@ -19,57 +9,110 @@ priv fn color(t: vt.Terminal, c: vt.Color, fallback: u32) -> u32 {
     (rgb.r.to_u32() << 16) | (rgb.g.to_u32() << 8) | rgb.b.to_u32()
 }
 
-priv fn session(mut child: pty.Pty, mut screen: vt.Terminal)
+priv fn session(mut child: pty.Pty, mut screen: vt.Terminal, w: Handle, r: Handle)
 needs { Window, pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
-    let fd = child.wait_handle().as_raw_fd() ?? -1
     let input = std.bytes.Bytes.with_capacity(65536)
-    let keys = Vec.filled(256, 0u8)
+    let keys = std.bytes.Bytes.with_capacity(32)
     let events: Vec<vt.Event> = []
+    let ev = Vec.filled(8, 0u64)
     loop {
-        let event = Window.next(fd, mut keys)
-        if event == -1 { return }
-        if event > 0 {
-            child.write_all(keys[0..event.to_u64()])?
-            continue
-        }
-        let rows = Window.height()
-        let cols = Window.width()
-        if event == -2 {
-            child.resize(pty.WinSize.new(rows.to_u16(), cols.to_u16()))?
-            screen.resize(rows, cols)
-        }
-        if event == 0 {
+        let width: i32 = 0
+        let height: i32 = 0
+        Window.size(w, mut width, mut height)
+        width = std.num.clamp(width, 40, 8192)
+        height = std.num.clamp(height, 40, 8192)
+        let rows = (height.to_u64() - 20) / 20
+        let cols = (width.to_u64() - 20) / 10
+        child.resize(pty.WinSize.new(rows.to_u16(), cols.to_u16()))?
+        screen.resize(rows, cols)
+        let .Some(tex) = Window.texture(r, 0x16161804, 1, width, height) else { fail std.sys.io_of(std.os.EINVAL, "texture") }
+        defer Window.drop_texture(tex)
+        let surface = Window.surface(1, width, height)
+        defer Window.free_surface(surface)
+        let c = Window.context(surface)
+        defer Window.free_context(c)
+        Window.font(c, c"monospace", 0, 0)
+        Window.point_size(c, 16.0)
+        ink(c, 0x10141c)
+        Window.box(c, 0.0, 0.0, width.to_f64(), height.to_f64())
+        Window.fill(c)
+        let refresh = true
+        let resized = false
+        loop {
+            while Window.poll(mut ev) != 0 {
+                let kind = ev[0] & 0xffffffff
+                if kind == 0x100 { return }
+                if kind == 0x200 {
+                    let sub = (ev[1] >> 32) & 255
+                    if sub == 6 { resized = true }
+                    if sub == 3 { refresh = true }
+                }
+                if kind == 0x303 {
+                    keys.clear()
+                    for i in 12u64..44u64 {
+                        let b = ((ev[i / 8] >> ((i % 8) * 8)) & 255).to_u8()
+                        if b == 0 { break }
+                        keys.push_byte(b)
+                    }
+                    child.write_all(keys.view_of())?
+                }
+                if kind == 0x300 {
+                    let sym = (ev[2] >> 32).to_u32()
+                    if (ev[3] & 0xc0) != 0 && sym >= 97 && sym <= 122 {
+                        keys.clear()
+                        keys.push_byte((sym - 96).to_u8())
+                        child.write_all(keys.view_of())?
+                    } else {
+                        let code = key(sym)
+                        if !code.is_empty() { child.write_all(code)? }
+                    }
+                }
+            }
+            if resized { break }
             input.clear()
-            if child.read_some(mut input)? == 0 { return }
+            let got = child.read_within(mut input, std.time.millis(8)) ?? 0
+            if child.is_eof() { return }
+            if got == 0 && !refresh { continue }
             screen.feed(input.view_of())
             events.clear()
             screen.drain_events(mut events)
             for item in events {
                 if item is .Reply(bytes) { child.write_all(bytes.view_of())? }
             }
-        }
-        for y in 0..rows {
-            if event < 0 || screen.is_dirty(y) {
+            let cursor = screen.cursor()
+            for y in 0..rows {
                 for x in 0..cols {
                     let style = screen.style_at(y, x)
                     let fg = color(screen, style.fg(), 0xdce4ef)
                     let bg = color(screen, style.bg(), 0x10141c)
-                    Window.cell(x, y, fg, bg, screen.grapheme_at(y, x))
+                    draw_cell(c, x, y, fg, bg, screen.grapheme_at(y, x))
                 }
             }
+            ink(c, 0x92caff)
+            Window.box(c, 10.0 + cursor.col.to_f64()*10.0, 10.0 + cursor.row.to_f64()*20.0, 2.0, 20.0)
+            Window.fill(c)
+            Window.flush(surface)
+            let .Some(data) = Window.pixels(surface) else { return }
+            let _ = Window.update(tex, .None, data, width*4)
+            let _ = Window.copy(r, tex, .None, .None)
+            Window.present(r)
+            refresh = false
+            screen.clear_dirty()
         }
-        let cursor = screen.cursor()
-        Window.present(cursor.col, cursor.row)
-        screen.clear_dirty()
     }
 }
 
 pub fn main() fails { std.sys.IoError } {
     provide { std.sys.Host, std.os.Libc, pty.PtySys, Window } {
-        if Window.open() == 0 { fail std.sys.io_of(std.os.EINVAL, "Wayland") }
-        defer Window.close()
-        let rows = Window.height()
-        let cols = Window.width()
+        if Window.init(32) != 0 { fail std.sys.io_of(std.os.EINVAL, "SDL") }
+        defer Window.quit()
+        let .Some(w) = Window.open(c"Insane Terminal", 0x2fff0000, 0x2fff0000, 980, 580, 32) else { fail std.sys.io_of(std.os.EINVAL, "window") }
+        defer Window.close(w)
+        let .Some(r) = Window.renderer(w, -1, 1) else { fail std.sys.io_of(std.os.EINVAL, "renderer") }
+        defer Window.release(r)
+        Window.start()
+        let rows = 28u64
+        let cols = 96u64
         let shell = std.sys.Env.var("SHELL") ?? "/bin/sh"
         let options = pty.SpawnOptions {
             size: pty.WinSize.new(rows.to_u16(), cols.to_u16()),
@@ -77,7 +120,7 @@ pub fn main() fails { std.sys.IoError } {
         }
         let child = pty.Pty.spawn(shell, [], options)?
         let screen = vt.Terminal.new(rows, cols)
-        let result = try session(mut child, mut screen)
+        let result = try session(mut child, mut screen, w, r)
         let _ = pty.Pty.kill_and_close(move child)
         if result is .Err(err) { fail err }
     }
