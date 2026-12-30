@@ -28,7 +28,7 @@ python3 -B scripts/check-private-files.py
 
 ## Dirección
 
-- Componentes nativos en Blood, con prefijo por definir.
+- Componentes nativos en Blood, con el prefijo `insane-`.
 - Interfaz dirigida por eventos, estado acotado y trabajo pesado fuera de la interacción.
 - Arenas para temporales cuando correspondan, con mediciones de asignaciones y consumo.
 - Primer objetivo gráfico: fondo, panel y lanzador sobre labwc.
