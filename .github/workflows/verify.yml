@@ -1,0 +1,50 @@
+name: Verify SadisticDE
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check private-file protection
+        run: |
+          python3 -B scripts/check-private-files.py --self-test
+          python3 -B scripts/check-private-files.py
+      - name: Install pinned Blood toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=0.0.28
+          archive="blood-${version}-linux-x86_64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${version}"
+          download="${RUNNER_TEMP}/blood-download"
+          install="${RUNNER_TEMP}/blood-toolchain"
+          mkdir -p "$download" "$install"
+          curl --fail --location --retry 3 "$base/$archive" -o "$download/$archive"
+          curl --fail --location --retry 3 "$base/SHA256SUMS.txt" -o "$download/SHA256SUMS.txt"
+          cd "$download"
+          awk -v name="$archive" '$2 == name { print }' SHA256SUMS.txt > selected.sha256
+          test "$(wc -l < selected.sha256)" -eq 1
+          sha256sum --check selected.sha256
+          tar -xzf "$archive" -C "$install"
+          test -x "$install/blood"
+          test -s "$install/std-store/sysroot.k2"
+          echo "$install" >> "$GITHUB_PATH"
+      - name: Check and lint
+        run: |
+          blood --version
+          blood check
+          blood lint
+      - name: Build and smoke test
+        run: |
+          mkdir -p build
+          blood build sadisticde.main -o build/sadisticde
+          ./build/sadisticde

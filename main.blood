@@ -1,0 +1,7 @@
+namespace sadisticde
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out(b"SadisticDE: desktop environment in Blood. Graphical session coming next.\n")?
+    }
+}
