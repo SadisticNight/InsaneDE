@@ -10,9 +10,11 @@ priv fn color(t: vt.Terminal, c: vt.Color, fallback: u32) -> u32 {
 }
 
 priv fn session(mut d: Desk, w: Handle, r: Handle, shell: str, env: Vec<str>)
-needs { std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     let input = Vec.filled(65536, 0u8)
     let events: Vec<vt.Event> = []
+    let observer = watch_window(w)
+    defer unwatch(observer)
     let registered = 1u64
     let ev = Vec.filled(8, 0u64)
     loop {
@@ -36,6 +38,7 @@ needs { std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys
         loop {
             while Window.poll(mut ev) != 0 {
                 let kind = ev[0] & 0xffffffff
+                if kind >= 0x8101 && kind <= 0x8103 { press_event(mut observer,kind,ev[2],d,w) }
                 if kind == 0x100 { return }
                 if kind == 0x200 {
                     let sub = (ev[1] >> 32) & 255
@@ -157,7 +160,7 @@ priv fn snapshot() needs { std.sys.Stdio } fails { std.sys.IoError } {
     }
 }
 
-priv fn display(mut d: Desk, shell: str, env: Vec<str>) needs { std.sys.Fs, Unix, Window, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn display(mut d: Desk, shell: str, env: Vec<str>) needs { Wayland, std.sys.Fs, Unix, Window, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
         if Window.init(32) != 0 { fail std.sys.io_of(std.os.EINVAL, "SDL") }
         defer Window.quit()
         let .Some(w) = Window.open(c"Insane Terminal", 0x2fff0000, 0x2fff0000, 892, 556, 48) else { fail std.sys.io_of(std.os.EINVAL, "window") }
@@ -171,7 +174,7 @@ priv fn display(mut d: Desk, shell: str, env: Vec<str>) needs { std.sys.Fs, Unix
 }
 
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Unix, Window } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Unix, Window, Wayland } {
         let args = std.os.args()
         if args.len() > 0 && args[0] == "--snapshot" {
             snapshot()?

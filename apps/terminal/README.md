@@ -1,10 +1,10 @@
 # Insane Terminal
 
-Prototipo gráfico independiente para Linux x86-64. Blood controla la sesión, entrada y dibujo. Usa el emulador VT de Blood y llama directamente a las bibliotecas del sistema para crear la PTY, la ventana SDL2 y el lienzo Cairo. Requiere una sesión gráfica y una shell ejecutable. No necesita ArenaDE.
+Prototipo gráfico independiente para Linux x86-64. Blood controla la sesión, entrada y dibujo. Usa el emulador VT de Blood y llama directamente a las bibliotecas del sistema para crear la PTY, la ventana SDL2 y el lienzo Cairo. Requiere una sesión gráfica y una shell ejecutable. Se instala y ejecuta sin InsaneDE ni ArenaDE.
 
 ## Instalación para el usuario actual
 
-Para compilar desde este directorio con Blood 0.0.28, Clang y los paquetes de desarrollo de SDL2 y Cairo, ejecutar:
+Para compilar desde este directorio con Blood 0.0.28, Clang y los paquetes de desarrollo de SDL2, Cairo y libwayland-client, ejecutar:
 
 ```sh
 blood pkg fetch
@@ -23,6 +23,7 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 ## Uso y límites
 
 - `insane-terminal` abre una ventana con la shell configurada en SHELL.
+- La barra de pestañas incluye minimizar, maximizar o restaurar y cerrar la ventana. Arrastrá el espacio libre para moverla o los bordes para cambiar su tamaño.
 - `insane-terminal -e /bin/bash` abre una shell concreta. Usar rutas absolutas.
 - `printf 'hello\r\033[32mH' | insane-terminal --snapshot` devuelve Hello sin abrir una ventana.
 

@@ -52,7 +52,7 @@ jobs:
         working-directory: apps/terminal
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev libcairo2-dev
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libcairo2-dev libwayland-dev
           blood pkg fetch
           blood check
           blood lint

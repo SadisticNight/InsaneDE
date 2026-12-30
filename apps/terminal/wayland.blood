@@ -1,0 +1,95 @@
+namespace insane_terminal
+
+// SDL consumes draggable clicks before delivering mouse events. Observe the
+// left press on the same Wayland connection; SDL still owns movement/resize.
+// Linux x86_64: wl_argument is one 64-bit union, SDL_SysWMinfo starts with
+// version + subsystem, followed by the native display and surface pointers.
+priv extern service Wayland {
+    fn info(w: Handle, @ptr mut data: [u64]) -> i32 = "SDL_GetWindowWMInfo"
+    fn symbol(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn copy_args(@ptr mut out: [u64], src: u64, count: u64) -> u64 = "memmove"
+    fn same(a: u64, b: std.ffi.CStr) -> i32 = "strcmp"
+    fn request(proxy: u64, opcode: u32, iface: u64, version: u32, flags: u32, @ptr args: [u64]) -> u64 = "wl_proxy_marshal_array_flags"
+    fn listen(proxy: u64, cb: (u64,u64,u32,u64,u64) -> i32, tag: u64, data: u64) -> i32 = "wl_proxy_add_dispatcher"
+    fn destroy(proxy: u64) = "wl_proxy_destroy"
+    fn push(@ptr mut event: [u64]) -> i32 = "SDL_PushEvent"
+}
+
+@derive(Copy)
+priv struct Observer {
+    registry: u64 = 0,
+    seat: u64 = 0,
+    pointer: u64 = 0,
+    last: u32 = 0,
+    x: u64 = 0,
+    y: u64 = 0,
+}
+
+@c_fn("insane_dispatch")
+pub fn insane_dispatch(tag: u64, _proxy: u64, op: u32, _msg: u64, args: u64) -> i32 needs { Wayland } {
+    if args == 0 { return 0 }
+    if (tag == 1 && op != 0) || (tag == 2 && op != 0) || (tag == 3 && op != 3) { return 0 }
+    let event = Vec.filled(8,0u64)
+    let words = if tag == 1 { 3u64 } else if tag == 2 { 1u64 } else { 4u64 }
+    let _ = Wayland.copy_args(mut event,args,words*8)
+    let value = event[0] & 0xffffffff
+    if tag == 1 && Wayland.same(event[1],c"wl_seat") != 0 { return 0 }
+    if tag == 3 {
+        if (event[2]&0xffffffff) != 272 || (event[3]&0xffffffff) != 1 { return 0 }
+        value = event[1]&0xffffffff
+    }
+    event[0] = 0x8100+tag
+    event[1] = 0
+    event[2] = value
+    event[3] = 0
+    let _ = Wayland.push(mut event)
+    0
+}
+
+priv fn observe(proxy: u64, op: u32, iface: u64, tag: u64, args: Vec<u64>) -> u64 needs { Wayland } {
+    if proxy == 0 || iface == 0 { return 0 }
+    let obj = Wayland.request(proxy,op,iface,1,0,args)
+    if obj != 0 && Wayland.listen(obj,insane_dispatch,tag,0) != 0 {
+        Wayland.destroy(obj)
+        return 0
+    }
+    obj
+}
+
+priv fn watch_window(w: Handle) -> Observer needs { Wayland } {
+    let data = Vec.filled(16,0u64)
+    data[0] = 2 + (22 << 16)
+    if Wayland.info(w,mut data) == 0 || (data[0] >> 32) != 6 { return Observer {} }
+    let iface = Wayland.symbol(0,c"wl_registry_interface")
+    Observer { registry: observe(data[1],1,iface,1,[0]) }
+}
+
+priv fn unwatch(o: Observer) needs { Wayland } {
+    if o.pointer != 0 { Wayland.destroy(o.pointer) }
+    if o.seat != 0 { Wayland.destroy(o.seat) }
+    if o.registry != 0 { Wayland.destroy(o.registry) }
+}
+
+priv fn press_event(mut o: Observer, kind: u64, value: u64, d: Desk, w: Handle) needs { Wayland, Window } {
+    if kind == 0x8101 && o.seat == 0 && o.registry != 0 {
+        let iface = Wayland.symbol(0,c"wl_seat_interface")
+        if iface == 0 { return }
+        let name = Vec.filled(1,0u64)
+        let _ = Wayland.copy_args(mut name,iface,8)
+        o.seat = observe(o.registry,0,iface,2,[value,name[0],1,0])
+    } else if kind == 0x8102 && o.seat != 0 && o.pointer == 0 && (value&1) != 0 {
+        o.pointer = observe(o.seat,0,Wayland.symbol(0,c"wl_pointer_interface"),3,[0])
+    } else if kind == 0x8103 && o.pointer != 0 {
+        let x = d.mouse_x
+        let y = d.mouse_y
+        let now = value.to_u32()
+        if d.menu != 0 || window_zone(x,y,d.width,d.height,d.tabs.len(),d.maximized) != 1 {
+            o.last = 0
+            return
+        }
+        if o.last != 0 && now.wrapping_sub(o.last) <= 400 && x+5 >= o.x && o.x+5 >= x && y+5 >= o.y && o.y+5 >= y {
+            o.last = 0
+            toggle_max(w)
+        } else { o.last = now; o.x = x; o.y = y }
+    }
+}
