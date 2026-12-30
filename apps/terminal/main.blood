@@ -1,0 +1,91 @@
+namespace insane_terminal
+
+priv extern service Window {
+    fn open() -> i32 = "ins_open"
+    fn next(fd: i32, mut keys: [u8]) -> i32 = "ins_next"
+    fn width() -> u64 = "ins_width"
+    fn height() -> u64 = "ins_height"
+    fn cell(x: u64, y: u64, fg: u32, bg: u32, text: [u8]) = "ins_cell"
+    fn present(x: u64, y: u64) = "ins_present"
+    fn close() = "ins_close"
+}
+
+priv fn color(t: vt.Terminal, c: vt.Color, fallback: u32) -> u32 {
+    let rgb = match c {
+        .Default => return fallback,
+        .Indexed(i) => t.palette_color(.Palette(i)),
+        .Rgb { r, g, b } => vt.Rgb.new(r, g, b),
+    }
+    (rgb.r.to_u32() << 16) | (rgb.g.to_u32() << 8) | rgb.b.to_u32()
+}
+
+priv fn session(mut child: pty.Pty, mut screen: vt.Terminal)
+needs { Window, pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let fd = child.wait_handle().as_raw_fd() ?? -1
+    let input = std.bytes.Bytes.with_capacity(65536)
+    let keys = Vec.filled(256, 0u8)
+    let events: Vec<vt.Event> = []
+    loop {
+        let event = Window.next(fd, mut keys)
+        if event == -1 { return }
+        if event > 0 {
+            child.write_all(keys[0..event.to_u64()])?
+            continue
+        }
+        let rows = Window.height()
+        let cols = Window.width()
+        if event == -2 {
+            child.resize(pty.WinSize.new(rows.to_u16(), cols.to_u16()))?
+            screen.resize(rows, cols)
+        }
+        if event == 0 {
+            input.clear()
+            if child.read_some(mut input)? == 0 { return }
+            screen.feed(input.view_of())
+            events.clear()
+            screen.drain_events(mut events)
+            for item in events {
+                if item is .Reply(bytes) { child.write_all(bytes.view_of())? }
+            }
+        }
+        for y in 0..rows {
+            if event < 0 || screen.is_dirty(y) {
+                for x in 0..cols {
+                    let style = screen.style_at(y, x)
+                    let fg = color(screen, style.fg(), 0xdce4ef)
+                    let bg = color(screen, style.bg(), 0x10141c)
+                    Window.cell(x, y, fg, bg, screen.grapheme_at(y, x))
+                }
+            }
+        }
+        let cursor = screen.cursor()
+        Window.present(cursor.col, cursor.row)
+        screen.clear_dirty()
+    }
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, std.os.Libc, pty.PtySys, Window } {
+        if Window.open() == 0 { fail std.sys.io_of(std.os.EINVAL, "Wayland") }
+        defer Window.close()
+        let rows = Window.height()
+        let cols = Window.width()
+        let shell = std.sys.Env.var("SHELL") ?? "/bin/sh"
+        let options = pty.SpawnOptions {
+            size: pty.WinSize.new(rows.to_u16(), cols.to_u16()),
+            env: .Overlay { set: [("TERM", "xterm-256color")] },
+        }
+        let child = pty.Pty.spawn(shell, [], options)?
+        let screen = vt.Terminal.new(rows, cols)
+        let result = try session(mut child, mut screen)
+        let _ = pty.Pty.kill_and_close(move child)
+        if result is .Err(err) { fail err }
+    }
+}
+
+test "fragmented PTY input keeps overwritten cells" {
+    let t = vt.Terminal.new(4, 20)
+    t.feed(b"hello\r\x1b[")
+    t.feed(b"32mH")
+    assert t.row_text(0) == "Hello"
+}

@@ -48,3 +48,17 @@ jobs:
           mkdir -p build
           blood build insanede.main -o build/insanede
           ./build/insanede
+      - name: Check standalone terminal
+        working-directory: apps/terminal
+        run: |
+          blood pkg fetch
+          blood check
+          blood lint
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libcairo2-dev
+          blood test
+          blood build insane_terminal.main -o ../../build/insane-terminal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: insane-terminal-linux
+          path: build/insane-terminal
