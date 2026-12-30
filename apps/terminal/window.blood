@@ -5,6 +5,12 @@ namespace insane_terminal
 priv struct Handle { priv raw: u64 }
 
 priv extern service Window {
+    fn hit(w: Handle, callback: (Handle, Point, u64) -> i32, data: u64) -> i32 = "SDL_SetWindowHitTest"
+    fn minimize(w: Handle) = "SDL_MinimizeWindow"
+    fn maximize(w: Handle) = "SDL_MaximizeWindow"
+    fn restore(w: Handle) = "SDL_RestoreWindow"
+    fn minimum(w: Handle, width: i32, height: i32) = "SDL_SetWindowMinimumSize"
+    fn bordered(w: Handle, enabled: i32) = "SDL_SetWindowBordered"
     fn clip(text: std.ffi.CStr) -> i32 = "SDL_SetClipboardText"
     fn paste() -> Option<Handle> = "SDL_GetClipboardText"
     fn free(data: Handle) = "SDL_free"

@@ -98,7 +98,7 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
     }
 }
 
-priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     let kind = ev[0] & 0xffffffff
     let t = d.active
     let i = d.tabs[t].focus
@@ -115,7 +115,22 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
     if y < 40 || d.mouse_y < 40 || d.menu != 0 { d.refresh = true }
     d.mouse_x = x
     d.mouse_y = y
+    let control = if y < 40 && x >= w-138 { 1+(x-(w-138))/46 } else { 0u64 }
+    if down && button == 1 && d.menu == 0 {
+        d.pressed = control
+        if control != 0 { return }
+        if y < 40 && x >= 72+tab_width(w,d.tabs.len())*d.tabs.len() {
+            if ((ev[2] >> 16)&255) == 2 { toggle_max(win) }
+            return
+        }
+    }
     if kind == 0x402 {
+        if button == 1 && control != 0 && d.pressed == control {
+            if control == 1 { Window.minimize(win) }
+            else if control == 2 { toggle_max(win) }
+            else { d.quit = true }
+        }
+        d.pressed = 0
         d.dragging = false
         d.drag_tab = false
         d.resizing = 0

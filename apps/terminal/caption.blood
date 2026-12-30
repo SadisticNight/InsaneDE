@@ -1,0 +1,67 @@
+namespace insane_terminal
+
+@repr(C)
+@derive(Copy)
+priv struct Point { x: i32, y: i32 }
+
+// SDL hit-test values 2..9 run clockwise from the upper left corner.
+priv fn window_zone(x: u64, y: u64, w: u64, h: u64, tabs: u64, fixed: bool) -> i32 {
+    if !fixed {
+        let left = x < 6
+        let right = x+6 >= w
+        if y < 6 { return if left { 2 } else if right { 4 } else { 3 } }
+        if y+6 >= h { return if left { 8 } else if right { 6 } else { 7 } }
+        if left { return 9 }
+        if right { return 5 }
+    }
+    if y < 40 && x >= 72+tabs*tab_width(w,tabs) && x+138 < w { return 1 }
+    0
+}
+
+@c_fn("insane_hit")
+pub fn insane_hit(w: Handle, point: Point, tabs: u64) -> i32 needs { Window } {
+    let width: i32 = 0
+    let height: i32 = 0
+    Window.size(w,mut width,mut height)
+    if point.x < 0 || point.y < 0 || width <= 0 || height <= 0 { return 0 }
+    window_zone(point.x.to_u64(),point.y.to_u64(),width.to_u64(),height.to_u64(),tabs,(Window.flags(w)&129) != 0)
+}
+
+priv fn toggle_max(w: Handle) needs { Window } {
+    if (Window.flags(w)&128) != 0 { Window.restore(w) } else { Window.maximize(w) }
+}
+
+priv fn outline(c: Handle, x: u64, y: u64, bg: u32) needs { Window } {
+    rect(c,x,y,10,10,0xeeeeee)
+    rect(c,x+1,y+1,8,8,bg)
+}
+
+priv fn caption_buttons(c: Handle, d: Desk, width: u64) needs { Window } {
+    let start = width-138
+    for i in 0..3 {
+        let x = start+i*46
+        let hot = d.mouse_y < 40 && d.mouse_x >= x && d.mouse_x < x+46
+        let bg: u32 = if !hot { 0x202020 } else if i == 2 { 0xc42b1c } else { 0x393939 }
+        if hot { rect(c,x,0,46,40,bg) }
+        if i == 0 { rect(c,x+18,20,10,1,0xeeeeee) }
+        else if i == 1 {
+            if d.maximized {
+                outline(c,x+20,13,bg)
+                outline(c,x+17,16,bg)
+            } else { outline(c,x+18,15,bg) }
+        } else {
+            for j in 0..11 {
+                rect(c,x+18+j,15+j,1,1,0xffffff)
+                rect(c,x+28-j,15+j,1,1,0xffffff)
+            }
+        }
+    }
+}
+
+test "caption leaves buttons and tabs out of compositor drag" {
+    assert window_zone(100,20,892,556,1,false) == 0
+    assert window_zone(400,20,892,556,1,false) == 1
+    assert window_zone(800,20,892,556,1,false) == 0
+    assert window_zone(891,555,892,556,1,false) == 6
+    assert window_zone(891,555,892,556,1,true) == 0
+}

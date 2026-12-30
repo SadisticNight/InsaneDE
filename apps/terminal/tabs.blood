@@ -35,6 +35,9 @@ priv struct Desk {
     mouse_y: u64 = 0,
     dragging: bool = false,
     drag_tab: bool = false,
+    maximized: bool = false,
+    pressed: u64 = 0,
+    quit: bool = false,
     resizing: u64 = 0,
     choice: u64 = 0,
     pending: str = "",
@@ -176,7 +179,7 @@ test "mixed axis cuts preserve the untouched sibling" {
 }
 
 priv fn tab_width(w: u64, n: u64) -> u64 {
-    std.num.clamp(w.saturating_sub(79)/std.num.max(n, 1), 24, 240)
+    std.num.clamp(w.saturating_sub(217)/std.num.max(n, 1), 8, 240)
 }
 
 priv fn grid(zoom: u64) -> (u64, u64) {
@@ -185,6 +188,6 @@ priv fn grid(zoom: u64) -> (u64, u64) {
 
 test "tab widths reserve profile controls and compact on narrow windows" {
     assert tab_width(980, 1) == 240
-    assert tab_width(980, 8)*8 + 79 <= 980
+    assert tab_width(980, 8)*8 + 217 <= 980
     assert grid(11) == (9u64, 18u64)
 }

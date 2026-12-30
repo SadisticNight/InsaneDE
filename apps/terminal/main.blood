@@ -13,6 +13,7 @@ priv fn session(mut d: Desk, w: Handle, r: Handle, shell: str, env: Vec<str>)
 needs { std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
     let input = Vec.filled(65536, 0u8)
     let events: Vec<vt.Event> = []
+    let registered = 1u64
     let ev = Vec.filled(8, 0u64)
     loop {
         let width: i32 = 0
@@ -38,16 +39,27 @@ needs { std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys
                 if kind == 0x100 { return }
                 if kind == 0x200 {
                     let sub = (ev[1] >> 32) & 255
+                    if sub == 14 { return }
+                    if sub == 11 || sub == 13 {
+                        d.mouse_y = 40
+                        d.pressed = 0
+                        d.refresh = true
+                    }
+                    if sub == 8 || sub == 9 { d.refresh = true }
                     if sub == 6 { resized = true }
                     if sub == 3 { d.refresh = true }
                 }
-                if kind >= 0x400 && kind <= 0x403 { pointer(mut d,ev,ww,hh,shell,env)? }
+                if kind >= 0x400 && kind <= 0x403 { pointer(mut d,w,ev,ww,hh,shell,env)? }
                 if kind == 0x303 || kind == 0x300 { keyboard(mut d,ev,w,shell,env)? }
                 if d.save {
                     d.save = false
                     if (try store_settings(d)) is .Err(_) { popup(mut d,9,40,40) }
                 }
-                if d.tabs.is_empty() { return }
+                if d.quit || d.tabs.is_empty() { return }
+            }
+            if registered != d.tabs.len() {
+                registered = d.tabs.len()
+                let _ = Window.hit(w,insane_hit,registered)
             }
             if resized { break }
             let (cw,ch) = grid(d.zoom)
@@ -113,6 +125,7 @@ needs { std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys
                 if a.y > 40 { rect(c,a.x,a.y,a.w,1,0x606060) }
                 if a.x > 0 { rect(c,a.x,a.y,1,a.h,0x606060) }
             }
+            d.maximized = (Window.flags(w)&128) != 0
             chrome(c,d,ww)
             Window.flush(surface)
             let .Some(data) = Window.pixels(surface) else { return }
@@ -147,8 +160,10 @@ priv fn snapshot() needs { std.sys.Stdio } fails { std.sys.IoError } {
 priv fn display(mut d: Desk, shell: str, env: Vec<str>) needs { std.sys.Fs, Unix, Window, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
         if Window.init(32) != 0 { fail std.sys.io_of(std.os.EINVAL, "SDL") }
         defer Window.quit()
-        let .Some(w) = Window.open(c"Insane Terminal", 0x2fff0000, 0x2fff0000, 892, 556, 32) else { fail std.sys.io_of(std.os.EINVAL, "window") }
+        let .Some(w) = Window.open(c"Insane Terminal", 0x2fff0000, 0x2fff0000, 892, 556, 48) else { fail std.sys.io_of(std.os.EINVAL, "window") }
         defer Window.close(w)
+        Window.minimum(w,360,140)
+        if Window.hit(w,insane_hit,1) != 0 { Window.bordered(w,1) }
         let .Some(r) = Window.renderer(w, -1, 1) else { fail std.sys.io_of(std.os.EINVAL, "renderer") }
         defer Window.release(r)
         Window.start()
