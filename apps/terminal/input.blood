@@ -80,6 +80,7 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
     if kind == 0x402 {
         d.dragging = false
         d.drag_tab = false
+        d.resizing = false
         return
     }
     let tw = tab_width(w,d.tabs.len())
@@ -91,6 +92,21 @@ priv fn pointer(mut d: Desk, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<
             action(mut d,(y-45)/32+1,shell,env)?
         } else { d.menu = 0 }
         return
+    }
+    if d.tabs[t].panes.len() == 2 && (d.resizing || (down && button == 1 && y >= 40)) {
+        let stacked = d.tabs[t].stacked
+        let span = if stacked { h.saturating_sub(40) } else { w }
+        let pos = if stacked { y.saturating_sub(40) } else { x }
+        let divider = span*d.tabs[t].ratio/100
+        if span > 0 && (d.resizing || (pos+5 >= divider && pos <= divider+5)) {
+            d.resizing = true
+            let ratio = std.num.clamp(pos*100/span,10,90)
+            if ratio != d.tabs[t].ratio {
+                d.tabs[t].ratio = ratio
+                d.refresh = true
+            }
+            return
+        }
     }
     if y < 40 && x >= 8 {
         if x < plus {

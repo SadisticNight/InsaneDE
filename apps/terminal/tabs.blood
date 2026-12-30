@@ -24,6 +24,7 @@ priv struct Desk {
     mouse_y: u64 = 0,
     dragging: bool = false,
     drag_tab: bool = false,
+    resizing: bool = false,
     anchor: Option<vt.AbsPoint> = .None,
     zoom: u64 = 11,
     refresh: bool = true,
@@ -68,6 +69,7 @@ priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
     }
     d.menu = 0
     d.dragging = false
+    d.resizing = false
     d.refresh = true
 }
 

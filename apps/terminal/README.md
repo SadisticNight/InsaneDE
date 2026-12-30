@@ -26,4 +26,8 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 - `insane-terminal -e /bin/bash` abre una shell concreta. Usar rutas absolutas.
 - `printf 'hello\r\033[32mH' | insane-terminal --snapshot` devuelve Hello sin abrir una ventana.
 
-La primera versión tiene una sola sesión. Faltan pestañas, divisiones, selección, portapapeles, historial navegable, ajustes e integración completa de teclado. El bucle comprueba eventos cada 8 ms durante el reposo y repinta la cuadrícula completa al recibir salida. Queda pendiente sustituir este sondeo y medir fluidez, memoria y consumo antes de comparar con rx-terminal.
+- Ctrl+Shift+T abre una pestaña. Ctrl+Tab cambia de pestaña. Ctrl+Shift+W cierra el panel activo.
+- Ctrl+Shift+E y Ctrl+Shift+O dividen la vista. Alt+flechas cambia el foco. Con dos paneles se puede arrastrar el separador.
+- Ctrl+Shift+F abre la búsqueda. Enter busca y Escape sale.
+
+El pegado se limita a una línea y las divisiones de cada pestaña comparten eje. Faltan ajustes persistentes. La terminal repinta filas modificadas y comprueba eventos cada 8 ms en reposo. Queda pendiente medir fluidez, memoria y consumo.

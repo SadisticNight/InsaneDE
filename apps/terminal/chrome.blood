@@ -48,7 +48,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     Window.point_size(c, 18.0)
     label(c, plus+9, 28, "+", 0xffffff)
     rect(c, plus+34, 14, 1, 17, 0x494949)
-    label(c, plus+41, 28, "▾", 0xffffff)
+    for k in 0..5 { rect(c, plus+41+k, 20+k, 10-2*k, 1, 0xffffff) }
     if d.menu == 0 { return }
     Window.point_size(c, 13.0)
     let mx = std.num.min(plus, width.saturating_sub(256))
