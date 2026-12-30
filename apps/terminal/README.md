@@ -1,20 +1,29 @@
-# insane-terminal
+# Insane Terminal
 
-Prototipo independiente en Blood 0.0.28. Requiere una terminal anfitriona para uso interactivo. El modo interactivo hereda su TTY y ejecuta la shell del usuario. El emulador VT se usa por separado en el modo de captura. Falta integrar una PTY propia y una ventana Wayland.
+Prototipo gráfico independiente para Linux x86-64. Blood controla la sesión, entrada y dibujo. Usa el emulador VT de Blood y llama directamente a las bibliotecas del sistema para crear la PTY, la ventana SDL2 y el lienzo Cairo. Requiere una sesión gráfica y una shell ejecutable. No necesita ArenaDE.
 
-Desde este directorio, con el compilador instalado:
+## Instalación para el usuario actual
+
+Para compilar desde este directorio con Blood 0.0.28, Clang y los paquetes de desarrollo de SDL2 y Cairo, ejecutar:
 
 ```sh
 blood pkg fetch
 blood check
 blood lint
 blood test
-blood build insane_terminal.main -o ./insane-terminal
-install -Dm755 ./insane-terminal "$HOME/.local/bin/insane-terminal"
+mkdir -p build
+blood build insane_terminal.main -o build/insane-terminal
+install -Dm755 build/insane-terminal "$HOME/.local/bin/insane-terminal"
+install -Dm644 insane-terminal.svg "$HOME/.local/share/icons/hicolor/scalable/apps/insane-terminal.svg"
+install -Dm644 insane-terminal.desktop "$HOME/.local/share/applications/insane-terminal.desktop"
 ```
 
-- `insane-terminal` inicia la shell en la terminal actual.
-- `insane-terminal -e /usr/bin/printf '%s' 'dos palabras'` ejecuta un programa con argumentos independientes.
-- `printf 'hello\r\033[32mH' | insane-terminal --snapshot` interpreta el flujo VT y muestra `Hello`. La salida es el texto visible de una cuadrícula de 96 × 28, sin los colores ni las filas vacías finales.
+El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinstalar, retirar solo esos tres archivos.
 
-Para quitar solo este ejecutable instalado manualmente, eliminar `~/.local/bin/insane-terminal`. No requiere instalar la sesión de InsaneDE.
+## Uso y límites
+
+- `insane-terminal` abre una ventana con la shell configurada en SHELL.
+- `insane-terminal -e /bin/bash` abre una shell concreta. Usar rutas absolutas.
+- `printf 'hello\r\033[32mH' | insane-terminal --snapshot` devuelve Hello sin abrir una ventana.
+
+La primera versión tiene una sola sesión. Faltan pestañas, divisiones, selección, portapapeles, historial navegable, ajustes e integración completa de teclado. El bucle comprueba eventos cada 8 ms durante el reposo y repinta la cuadrícula completa al recibir salida. Queda pendiente sustituir este sondeo y medir fluidez, memoria y consumo antes de comparar con rx-terminal.

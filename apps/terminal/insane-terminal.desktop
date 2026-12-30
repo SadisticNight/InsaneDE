@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Insane Terminal
+Comment=Terminal independiente de InsaneDE
+Exec=insane-terminal
+Icon=insane-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;insane;

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Insane Terminal</title>
+  <rect width="128" height="128" rx="28" fill="#0e0e0e"/>
+  <path fill="#dc1f3a" d="M61 21a3.5 3.5 0 0 1 6 0l25.5 43.5a33 33 0 1 1-57 0Z"/>
+  <path fill="none" stroke="#0e0e0e" stroke-width="6" d="m45 68 12 10-12 10m18 0h18"/>
+</svg>
