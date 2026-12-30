@@ -1,0 +1,65 @@
+namespace insane_terminal
+
+@repr(transparent)
+@derive(Copy)
+priv struct Handle { priv raw: u64 }
+
+priv extern service Window {
+    fn init(flags: u32) -> i32 = "SDL_Init"
+    fn quit() = "SDL_Quit"
+    fn open(title: std.ffi.CStr, x: i32, y: i32, w: i32, h: i32, flags: u32) -> Option<Handle> = "SDL_CreateWindow"
+    fn close(w: Handle) = "SDL_DestroyWindow"
+    fn size(w: Handle, mut width: i32, mut height: i32) = "SDL_GetWindowSize"
+    fn start() = "SDL_StartTextInput"
+    fn poll(@ptr mut event: [u64]) -> i32 = "SDL_PollEvent"
+    fn renderer(w: Handle, index: i32, flags: u32) -> Option<Handle> = "SDL_CreateRenderer"
+    fn release(r: Handle) = "SDL_DestroyRenderer"
+    fn texture(r: Handle, format: u32, access: i32, width: i32, height: i32) -> Option<Handle> = "SDL_CreateTexture"
+    fn drop_texture(t: Handle) = "SDL_DestroyTexture"
+    fn update(t: Handle, rect: Option<Handle>, pixels: Handle, stride: i32) -> i32 = "SDL_UpdateTexture"
+    fn copy(r: Handle, t: Handle, src: Option<Handle>, dest: Option<Handle>) -> i32 = "SDL_RenderCopy"
+    fn present(r: Handle) = "SDL_RenderPresent"
+    fn surface(format: i32, w: i32, h: i32) -> Handle = "cairo_image_surface_create"
+    fn free_surface(s: Handle) = "cairo_surface_destroy"
+    fn flush(s: Handle) = "cairo_surface_flush"
+    fn pixels(s: Handle) -> Option<Handle> = "cairo_image_surface_get_data"
+    fn context(s: Handle) -> Handle = "cairo_create"
+    fn free_context(c: Handle) = "cairo_destroy"
+    fn rgb(c: Handle, r: f64, g: f64, b: f64) = "cairo_set_source_rgb"
+    fn box(c: Handle, x: f64, y: f64, w: f64, h: f64) = "cairo_rectangle"
+    fn fill(c: Handle) = "cairo_fill"
+    fn font(c: Handle, name: std.ffi.CStr, slant: i32, weight: i32) = "cairo_select_font_face"
+    fn point_size(c: Handle, size: f64) = "cairo_set_font_size"
+    fn at(c: Handle, x: f64, y: f64) = "cairo_move_to"
+    fn text(c: Handle, s: std.ffi.CStr) = "cairo_show_text"
+}
+
+priv fn ink(c: Handle, value: u32) needs { Window } {
+    Window.rgb(c, (value >> 16).to_f64()/255.0, ((value >> 8) & 255).to_f64()/255.0, (value & 255).to_f64()/255.0)
+}
+
+priv fn draw_cell(c: Handle, x: u64, y: u64, fg: u32, bg: u32, text: str) needs { Window } {
+    let left = (10 + x * 10).to_f64()
+    let top = (10 + y * 20).to_f64()
+    ink(c, bg)
+    Window.box(c, left, top, 10.0, 20.0)
+    Window.fill(c)
+    if text.is_empty() || text == " " { return }
+    ink(c, fg)
+    Window.at(c, left, top + 16.0)
+    provide { std.mem.Arena } {
+        let glyph = std.ffi.CStr.from_str(text) ?? c"?"
+        Window.text(c, glyph)
+    }
+}
+
+// SDL2 Linux little-endian event layout. Text begins at byte 12.
+priv fn key(sym: u32) -> str {
+    match sym {
+        13 => "\r", 9 => "\t", 8 => "\x7f", 27 => "\x1b",
+        1073741906 => "\x1b[A", 1073741905 => "\x1b[B",
+        1073741903 => "\x1b[C", 1073741904 => "\x1b[D",
+        1073741898 => "\x1b[H", 1073741901 => "\x1b[F",
+        127 => "\x1b[3~", _ => "",
+    }
+}

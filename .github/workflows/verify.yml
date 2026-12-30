@@ -51,13 +51,16 @@ jobs:
       - name: Check standalone terminal
         working-directory: apps/terminal
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev libcairo2-dev
           blood pkg fetch
           blood check
           blood lint
           blood test
           blood build insane_terminal.main -o ../../build/insane-terminal
           test "$(printf 'hello\r\033[32mH' | ../../build/insane-terminal --snapshot)" = Hello
-          test "$(../../build/insane-terminal -e /usr/bin/printf '%s' 'two words')" = 'two words'
+          SDL_VIDEODRIVER=dummy timeout 15 ../../build/insane-terminal -e /bin/sh -c 'test -t 0 && test -t 1 && stty size > "$RUNNER_TEMP/grid"'
+          grep -qx '28 96' "$RUNNER_TEMP/grid"
       - uses: actions/upload-artifact@v4
         with:
           name: insane-terminal-linux

@@ -1,5 +1,111 @@
 namespace insane_terminal
 
+priv fn color(t: vt.Terminal, c: vt.Color, fallback: u32) -> u32 {
+    let rgb = match c {
+        .Default => return fallback,
+        .Indexed(i) => t.palette_color(.Palette(i)),
+        .Rgb { r, g, b } => vt.Rgb.new(r, g, b),
+    }
+    (rgb.r.to_u32() << 16) | (rgb.g.to_u32() << 8) | rgb.b.to_u32()
+}
+
+priv fn session(fd: i32, mut screen: vt.Terminal, w: Handle, r: Handle)
+needs { Window, Unix, std.os.Libc } fails { std.sys.IoError } {
+    let input = Vec.filled(65536, 0u8)
+    let keys = std.bytes.Bytes.with_capacity(32)
+    let events: Vec<vt.Event> = []
+    let ev = Vec.filled(8, 0u64)
+    loop {
+        let width: i32 = 0
+        let height: i32 = 0
+        Window.size(w, mut width, mut height)
+        width = std.num.clamp(width, 40, 8192)
+        height = std.num.clamp(height, 40, 8192)
+        let rows = (height.to_u64() - 20) / 20
+        let cols = (width.to_u64() - 20) / 10
+        let size = Size { rows: rows.to_u16(), cols: cols.to_u16(), width: 0, height: 0 }
+        if Unix.resize(fd, 0x5414, size) != 0 { fail std.sys.io_of(std.os.EIO, "PTY resize") }
+        screen.resize(rows, cols)
+        let .Some(tex) = Window.texture(r, 0x16161804, 1, width, height) else { fail std.sys.io_of(std.os.EINVAL, "texture") }
+        defer Window.drop_texture(tex)
+        let surface = Window.surface(1, width, height)
+        defer Window.free_surface(surface)
+        let c = Window.context(surface)
+        defer Window.free_context(c)
+        Window.font(c, c"monospace", 0, 0)
+        Window.point_size(c, 16.0)
+        ink(c, 0x10141c)
+        Window.box(c, 0.0, 0.0, width.to_f64(), height.to_f64())
+        Window.fill(c)
+        let refresh = true
+        let resized = false
+        loop {
+            while Window.poll(mut ev) != 0 {
+                let kind = ev[0] & 0xffffffff
+                if kind == 0x100 { return }
+                if kind == 0x200 {
+                    let sub = (ev[1] >> 32) & 255
+                    if sub == 6 { resized = true }
+                    if sub == 3 { refresh = true }
+                }
+                if kind == 0x303 {
+                    keys.clear()
+                    for i in 12u64..44u64 {
+                        let b = ((ev[i / 8] >> ((i % 8) * 8)) & 255).to_u8()
+                        if b == 0 { break }
+                        keys.push_byte(b)
+                    }
+                    send(fd, keys.view_of())?
+                }
+                if kind == 0x300 {
+                    let sym = (ev[2] >> 32).to_u32()
+                    if (ev[3] & 0xc0) != 0 && sym >= 97 && sym <= 122 {
+                        keys.clear()
+                        keys.push_byte((sym - 96).to_u8())
+                        send(fd, keys.view_of())?
+                    } else {
+                        let code = key(sym)
+                        if !code.is_empty() { send(fd, code)? }
+                    }
+                }
+            }
+            if resized { break }
+            let ready = Ready { fd, events: 1, returned: 0 }
+            let count = Unix.wait(mut ready, 1, 8)
+            if count <= 0 && !refresh { continue }
+            if count > 0 {
+                let n = std.os.Libc.read(fd, mut input) ?? -1
+                if n <= 0 { return }
+                screen.feed(input[0..n.to_u64()])
+            }
+            events.clear()
+            screen.drain_events(mut events)
+            for item in events {
+                if item is .Reply(bytes) { send(fd, bytes.view_of())? }
+            }
+            let cursor = screen.cursor()
+            for y in 0..rows {
+                for x in 0..cols {
+                    let style = screen.style_at(y, x)
+                    let fg = color(screen, style.fg(), 0xdce4ef)
+                    let bg = color(screen, style.bg(), 0x10141c)
+                    draw_cell(c, x, y, fg, bg, screen.grapheme_at(y, x))
+                }
+            }
+            ink(c, 0x92caff)
+            Window.box(c, 10.0 + cursor.col.to_f64()*10.0, 10.0 + cursor.row.to_f64()*20.0, 2.0, 20.0)
+            Window.fill(c)
+            Window.flush(surface)
+            let .Some(data) = Window.pixels(surface) else { return }
+            let _ = Window.update(tex, .None, data, width*4)
+            let _ = Window.copy(r, tex, .None, .None)
+            Window.present(r)
+            refresh = false
+            screen.clear_dirty()
+        }
+    }
+}
+
 // Interpret a byte stream without forwarding escape sequences to the host.
 priv fn snapshot() needs { std.sys.Stdio } fails { std.sys.IoError } {
     let t = vt.Terminal.new(28, 96)
@@ -20,34 +126,52 @@ priv fn snapshot() needs { std.sys.Stdio } fails { std.sys.IoError } {
     }
 }
 
+priv fn display(fd: i32) needs { Unix, Window, std.os.Libc } fails { std.sys.IoError } {
+        if Window.init(32) != 0 { fail std.sys.io_of(std.os.EINVAL, "SDL") }
+        defer Window.quit()
+        let .Some(w) = Window.open(c"Insane Terminal", 0x2fff0000, 0x2fff0000, 980, 580, 32) else { fail std.sys.io_of(std.os.EINVAL, "window") }
+        defer Window.close(w)
+        let .Some(r) = Window.renderer(w, -1, 1) else { fail std.sys.io_of(std.os.EINVAL, "renderer") }
+        defer Window.release(r)
+        Window.start()
+        let rows = 28u64
+        let cols = 96u64
+        let screen = vt.Terminal.new(rows, cols)
+        session(fd, mut screen, w, r)?
+}
+
 pub fn main() -> u8 fails { std.sys.IoError } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.sys.ProcSys, std.os.Libc, Unix, Window } {
         let args = std.os.args()
         if args.len() > 0 && args[0] == "--snapshot" {
             snapshot()?
             return 0
         }
-        let cmd = std.sys.command(std.sys.Env.var("SHELL") ?? "/bin/sh")
+        let shell = std.sys.Env.var("SHELL") ?? "/bin/sh"
+        let argv: Vec<str> = [shell]
         if args.len() > 0 {
-            if args[0] != "-e" || args.len() < 2 {
-                std.sys.Stdio.eprintln("insane-terminal [-e PROGRAM [ARGS...]] | --snapshot")
-                return 2
-            }
-            cmd.program = args[1].clone()
-            cmd.args = args.slice(2, args.len())
-        } else if !std.sys.Stdio.is_tty(0) {
-            std.sys.Stdio.eprintln("Interactive mode requires an existing terminal.")
-            return 2
+            if args[0] != "-e" || args.len() < 2 { return 2 }
+            argv = args.slice(1, args.len())
         }
-        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
-            stdin: .Inherit, stdout: .Inherit, stderr: .Inherit,
-            own_group: false, reset_sigpipe: true,
-        })?
-        match std.sys.IoChild.wait(move child)? {
-            .Code { code } => code,
-            .Signal { number } => 128u8 + (number & 127u8),
-            .Unknown => 1u8,
+        let env: Vec<str> = []
+        for entry in std.sys.inherited_env() {
+            if !entry.starts_with("TERM=") { env.push(entry.clone()) }
         }
+        env.push("TERM=xterm-256color")
+        let fd: i32 = -1
+        let pid = Unix.spawn(mut fd, .None, .None, Size { rows: 28, cols: 96, width: 0, height: 0 })
+        if pid < 0 { fail std.sys.io_of(std.os.EIO, "forkpty") }
+        if pid == 0 {
+            let _ = std.sys.ProcSys.execve(argv[0], argv, env) ?? -1
+            Unix.stop(127)
+            return 127
+        }
+        let result = try display(fd)
+        let _ = Unix.close(fd)
+        let status: i32 = 0
+        let _ = Unix.reap(pid, mut status, 1)
+        if result is .Err(err) { fail err }
+        0
     }
 }
 

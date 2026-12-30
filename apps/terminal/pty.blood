@@ -1,0 +1,27 @@
+namespace insane_terminal
+
+// Linux x86-64 pollfd and winsize layouts.
+@repr(C)
+@derive(Copy)
+priv struct Ready { fd: i32, events: i16, returned: i16 }
+@repr(C)
+@derive(Copy)
+priv struct Size { rows: u16, cols: u16, width: u16, height: u16 }
+
+priv extern service Unix {
+    fn spawn(mut fd: i32, name: Option<Handle>, attrs: Option<Handle>, size: Size) -> i32 = "forkpty"
+    fn stop(code: i32) = "_exit"
+    fn resize(fd: i32, request: u64, ...size: Size) -> i32 = "ioctl"
+    fn wait(mut fd: Ready, count: u64, ms: i32) -> i32 = "poll"
+    fn close(fd: i32) -> i32 = "close"
+    fn reap(pid: i32, mut status: i32, options: i32) -> i32 = "waitpid"
+}
+
+priv fn send(fd: i32, bytes: [u8]) needs { std.os.Libc } fails { std.sys.IoError } {
+    let sent = 0u64
+    while sent < bytes.len() {
+        let n = std.os.Libc.write(fd, bytes[sent..bytes.len()]) ?? -1
+        if n <= 0 { fail std.sys.io_of(std.os.EIO, "PTY write") }
+        sent += n.to_u64()
+    }
+}
