@@ -1,4 +1,4 @@
-name: Verify SadisticDE
+name: Verify InsaneDE
 
 on:
   push:
@@ -46,5 +46,5 @@ jobs:
       - name: Build and smoke test
         run: |
           mkdir -p build
-          blood build sadisticde.main -o build/sadisticde
-          ./build/sadisticde
+          blood build insanede.main -o build/insanede
+          ./build/insanede

@@ -1,6 +1,6 @@
 Package {
-    name: "sadisticde"
-    entry: "sadisticde.main"
+    name: "insanede"
+    entry: "insanede.main"
     toolchain: "0.0.28"
     caps: [.Stdio]
 }

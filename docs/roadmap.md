@@ -2,7 +2,7 @@
 
 ## 0. Base del proyecto
 
-- Nombre: SadisticDE; autor: SadisticNight.
+- Nombre: InsaneDE; autor: SadisticNight.
 - Blood 0.0.28 fijado, comprobaciones remotas y protección de archivos privados.
 - Entrada de consola mínima; no se presenta como un escritorio funcional.
 
@@ -15,7 +15,7 @@
 
 ## 2. Primera sesión
 
-- `sd-session`, `sd-bg`, `sd-panel` y `sd-launcher`.
+- Sesión, fondo, barra inferior y menú integrado.
 - Lanzamiento de aplicaciones, teclado, ratón y cierre limpio.
 - Identidad visual propia y consistente.
 

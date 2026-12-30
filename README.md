@@ -1,4 +1,4 @@
-# SadisticDE
+# InsaneDE
 
 A desktop environment written in [Blood](https://github.com/anomalyco/blood), by [SadisticNight](https://github.com/SadisticNight).
 
@@ -13,8 +13,8 @@ Se utiliza Blood **0.0.28**, fijado en `package.blood`. Instala esa versión des
 ```sh
 blood check
 blood lint
-blood build sadisticde.main -o build/sadisticde
-./build/sadisticde
+blood build insanede.main -o build/insanede
+./build/insanede
 ```
 
 GitHub Actions verifica la privacidad de los archivos, descarga el toolchain fijado y comprueba su SHA-256 antes de ejecutar los controles y compilar.
@@ -28,7 +28,7 @@ python3 -B scripts/check-private-files.py
 
 ## Dirección
 
-- Componentes nativos en Blood, con el prefijo `sd-`.
+- Componentes nativos en Blood, con prefijo por definir.
 - Interfaz dirigida por eventos, estado acotado y trabajo pesado fuera de la interacción.
 - Arenas para temporales cuando correspondan, con mediciones de asignaciones y consumo.
 - Primer objetivo gráfico: fondo, panel y lanzador sobre labwc.
