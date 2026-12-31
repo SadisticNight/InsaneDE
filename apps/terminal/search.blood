@@ -1,0 +1,70 @@
+namespace insane_terminal
+
+priv fn step_index(at: u64, count: u64, newer: bool) -> u64 {
+    if count == 0 { return 0 }
+    if newer { (at+1)%count } else if at == 0 { count-1 } else { at-1 }
+}
+
+priv fn show_match(mut d: Desk) {
+    let t = d.active
+    let i = d.tabs[t].focus
+    let screen = d.tabs[t].panes[i].vtstate
+    if d.matches.is_empty() {
+        d.tabs[t].panes[i].vtstate.clear_selection()
+        return
+    }
+    let hit = d.matches[d.match_index]
+    let cols = screen.cols()
+    let last = hit.end_col.saturating_sub(1)
+    let anchor = vt.AbsPoint.new(hit.abs_row,hit.start_col)
+    let focus = vt.AbsPoint.new(hit.abs_row+last/cols,last%cols)
+    let offset = screen.scrollback_len().saturating_sub(hit.abs_row)
+    d.tabs[t].panes[i].vtstate.scroll(.Bottom)
+    if offset > 0 { d.tabs[t].panes[i].vtstate.scroll(.Delta(offset.to_i64())) }
+    d.tabs[t].panes[i].vtstate.set_selection(vt.Selection { anchor, focus, kind: .Char })
+}
+
+priv fn rebuild_search(mut d: Desk) {
+    let t = d.active
+    let i = d.tabs[t].focus
+    d.matches.clear()
+    d.limited = false
+    d.match_index = 0
+    d.scanning = .None
+    d.tabs[t].panes[i].vtstate.clear_selection()
+    if !d.query.is_empty() {
+        d.scanning = .Some(d.tabs[t].panes[i].vtstate.search_start(d.query))
+    }
+}
+
+// Yield to input and PTYs between slices. The VT engine owns wrap and
+// scrollback rebasing. A single repeated character cannot grow results forever.
+priv fn advance_search(mut d: Desk) {
+    if d.menu != 2 { d.scanning = .None; return }
+    let .Some(state) = move d.scanning else { d.scanning = .None; return }
+    let t = d.active
+    let i = d.tabs[t].focus
+    let step = d.tabs[t].panes[i].vtstate.search_step(mut state,32,mut d.matches)
+    if step is .Continue && d.matches.len() < 65536 {
+        d.scanning = .Some(move state)
+        return
+    }
+    d.limited = step is .Continue
+    d.scanning = .None
+    d.refresh = true
+    d.match_index = d.matches.len().saturating_sub(1)
+    show_match(mut d)
+}
+
+test "search uses display columns and wraps in both directions" {
+    let screen = vt.Terminal.new(4,30)
+    screen.feed_str("中foo and foo")
+    let state = screen.search_start("foo")
+    let hits: Vec<vt.SearchMatch> = []
+    loop {
+        if screen.search_step(mut state,1,mut hits) is .Done { break }
+    }
+    assert hits.len() == 2 && hits[0].start_col == 2 && hits[0].end_col == 5
+    assert step_index(0,2,false) == 1 && step_index(1,2,true) == 0
+    assert step_index(0,0,false) == 0
+}

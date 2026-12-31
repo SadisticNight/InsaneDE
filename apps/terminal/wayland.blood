@@ -12,6 +12,8 @@ priv extern service Wayland {
     fn blit(dest: u64, source: Handle, count: u64) -> u64 = "memcpy"
     fn sync(display: u64) -> i32 = "wl_display_roundtrip"
     fn flush(display: u64) -> i32 = "wl_display_flush"
+    fn prepare(display: u64) -> i32 = "wl_display_prepare_read"
+    fn cancel(display: u64) = "wl_display_cancel_read"
     fn socket(display: u64) -> i32 = "wl_display_get_fd"
     fn get(proxy: u64) -> u64 = "wl_proxy_get_user_data"
     fn set(proxy: u64, data: u64) = "wl_proxy_set_user_data"

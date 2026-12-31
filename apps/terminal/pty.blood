@@ -97,7 +97,11 @@ priv fn wait_events(d: Desk, mut set: Vec<u64>, display: u64, keyboard_active: b
         }
     }
     let timeout = if display == 0 || keyboard_active { 8i32 } else { -1i32 }
+    // SDL also reads the display on its cursor queue. Reserve the read
+    // before sleeping, then hand dispatch back to SDL on every exit path.
+    if display != 0 && Wayland.prepare(display) != 0 { return }
     let _ = Unix.wait_all(mut set,n,timeout)
+    if display != 0 { Wayland.cancel(display) }
 }
 
 test "partial writes and ring wrap preserve input order" {

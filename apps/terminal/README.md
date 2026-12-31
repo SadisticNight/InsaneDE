@@ -29,7 +29,7 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 
 - Ctrl+Shift+T abre una pestaña. Ctrl+Tab cambia de pestaña. Ctrl+Shift+W cierra el panel activo.
 - Ctrl+Shift+E y Ctrl+Shift+O dividen la vista. Alt+flechas cambia el foco.
-- Ctrl+Shift+F abre la búsqueda. Enter busca y Escape sale.
+- Ctrl+Shift+F busca al escribir. Enter, F3 y ↑ van al resultado anterior. Shift+Enter, Shift+F3 y ↓ avanzan. Escape sale. Un + indica que se limitó el número de resultados.
 
 - Doble clic selecciona una palabra, triple clic una línea y Alt+arrastre un bloque. Shift permite seleccionar cuando una aplicación captura el ratón.
 - Ctrl+Shift+P abre la paleta. Escribí para filtrar y usá flechas y Enter para elegir.

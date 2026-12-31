@@ -28,27 +28,6 @@ priv fn clipboard(mut d: Desk, paste: bool) needs { Window } {
     }
 }
 
-priv fn find_previous(mut p: Pane, query: str) {
-    if query.is_empty() { return }
-    let history = p.vtstate.scrollback_len()
-    let rows = p.vtstate.rows()
-    p.vtstate.scroll(.Bottom)
-    for i in 0..(history+rows) {
-        let n = history+rows-1-i
-        let line = if n < history { p.vtstate.scrollback_row_text(n) } else { p.vtstate.row_text(n-history) }
-        if (try line.find(query)) is .Ok(idx) {
-            let col = std.text.char_count(line[0..idx])
-            p.vtstate.scroll(.Delta(history.saturating_sub(n).to_i64()))
-            p.vtstate.set_selection(vt.Selection {
-                anchor: vt.AbsPoint.new(n,col),
-                focus: vt.AbsPoint.new(n,col+std.text.char_count(query)-1),
-                kind: .Char,
-            })
-            return
-        }
-    }
-}
-
 priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     let i = d.tabs[t].focus
@@ -242,7 +221,8 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         }
         if d.menu == 2 || d.menu == 3 || d.menu == 7 {
             d.choice = 0
-            if d.query.len() < 128 { d.query.push(keys.to_str() ?? "") }
+            if d.query.len()+keys.view_of().len() <= 128 { d.query.push(keys.to_str() ?? "") }
+            if d.menu == 2 { rebuild_search(mut d) }
             d.refresh = true
         } else {
             if d.menu != 0 { return }
@@ -254,13 +234,21 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     if d.menu != 0 {
         d.refresh = true
         let ids = entries(d.menu,d.query,d.profiles)
-        if sym == 27 { d.menu = 0; d.pending = "" }
+        if sym == 27 {
+            if d.menu == 2 { d.tabs[t].panes[i].vtstate.clear_selection() }
+            d.menu = 0
+            d.pending = ""
+        } else if d.menu == 2 && (sym == 13 || sym == 1073741912 || sym == 1073741884 || sym == 1073741906 || sym == 1073741905) {
+            let newer = sym == 1073741905 || (shift && sym != 1073741906)
+            d.match_index = step_index(d.match_index,d.matches.len(),newer)
+            show_match(mut d)
+        }
         else if sym == 13 {
-            if d.menu == 2 { find_previous(mut d.tabs[t].panes[i],d.query) }
-            else if d.menu == 7 { d.tabs[t].title = d.query.clone(); d.menu = 0 }
+            if d.menu == 7 { d.tabs[t].title = d.query.clone(); d.menu = 0 }
             else if d.choice < ids.len() { action(mut d,ids[d.choice],shell,env)? }
         } else if sym == 8 && !d.query.is_empty() {
             d.query = d.query[0..d.query.floor_char_boundary(d.query.len()-1)].clone()
+            if d.menu == 2 { rebuild_search(mut d) }
             d.choice = 0
         } else if !ids.is_empty() && (sym == 1073741906 || sym == 1073741905) {
             d.choice = (d.choice+if sym == 1073741906 { ids.len()-1 } else { 1 })%ids.len()
@@ -339,8 +327,9 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     }
     if ctrl && sym >= 97 && sym <= 122 {
         queue_input(mut d,t,i,[(sym-96).to_u8()])
-    } else {
-        let code = key(sym)
-        if !code.is_empty() { queue_input(mut d,t,i,code) }
+    } else if special_key(sym) is .Some(k) {
+        let event = vt.KeyEvent { key: k, mods: vt.KeyMods { ctrl, shift, alt } }
+        let code = d.tabs[t].panes[i].vtstate.encode_key(event,.Both)
+        if !code.is_empty() { queue_input(mut d,t,i,code.view_of()) }
     }
 }

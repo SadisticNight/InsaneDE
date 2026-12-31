@@ -88,6 +88,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 }
                 if d.quit || d.tabs.is_empty() { return }
             }
+            advance_search(mut d)
             if registered != d.tabs.len() {
                 registered = d.tabs.len()
                 let _ = Window.hit(w,insane_hit,registered)
@@ -151,7 +152,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 redraw = false
             }
             if !redraw {
-                if Window.queued(0,65535) == 0 { wait_events(d,mut descriptors,observer.display,held) }
+                if d.scanning is .None && Window.queued(0,65535) == 0 { wait_events(d,mut descriptors,observer.display,held) }
                 continue
             }
             if d.refresh { rect(c,0,0,ww,hh,0x0c0c0c) }

@@ -59,6 +59,10 @@ priv struct Desk {
     zoom: u64 = 11,
     refresh: bool = true,
     query: str = "",
+    scanning: Option<vt.SearchState> = .None,
+    limited: bool = false,
+    matches: Vec<vt.SearchMatch> = [],
+    match_index: u64 = 0,
 }
 
 priv fn spawn_pane(argv: Vec<str>, env: Vec<str>, cwd: str) -> Pane needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {

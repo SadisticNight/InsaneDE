@@ -55,15 +55,28 @@ priv fn ink(c: Handle, value: u32) needs { Window } {
 }
 
 
-// SDL2 Linux little-endian event layout. Text begins at byte 12.
-priv fn key(sym: u32) -> str {
-    match sym {
-        13 => "\r", 9 => "\t", 8 => "\x7f", 27 => "\x1b",
-        1073741906 => "\x1b[A", 1073741905 => "\x1b[B",
-        1073741903 => "\x1b[C", 1073741904 => "\x1b[D",
-        1073741898 => "\x1b[H", 1073741901 => "\x1b[F",
-        127 => "\x1b[3~", _ => "",
+// Text comes from SDL_TEXTINPUT. Encode non-text keys through the active
+// terminal so DECCKM and modified function keys follow each pane's VT state.
+priv fn special_key(sym: u32) -> Option<vt.Key> {
+    if sym >= 1073741882 && sym <= 1073741893 { return .Some(.F((sym-1073741881).to_u8())) }
+    let k: vt.Key = match sym {
+        13 | 1073741912 => .Enter, 9 => .Tab, 8 => .Backspace, 27 => .Escape,
+        1073741906 => .Up, 1073741905 => .Down, 1073741903 => .Right, 1073741904 => .Left,
+        1073741898 => .Home, 1073741901 => .End, 1073741897 => .Insert, 127 => .Delete,
+        1073741899 => .PageUp, 1073741902 => .PageDown,
+        _ => return .None,
     }
+    .Some(k)
+}
+
+test "DECCKM is isolated per terminal and modified arrows preserve Ctrl" {
+    let t = vt.Terminal.new(4,20)
+    let up = vt.KeyEvent { key: .Up }
+    assert (t.encode_key(up,.Both).to_str() ?? "") == "\x1b[A"
+    t.feed(b"\x1b[?1h")
+    assert (t.encode_key(up,.Both).to_str() ?? "") == "\x1bOA"
+    let right = vt.KeyEvent { key: .Right, mods: vt.KeyMods { ctrl: true } }
+    assert (t.encode_key(right,.Both).to_str() ?? "") == "\x1b[1;5C"
 }
 
 priv fn release_renderer(r: Option<Handle>) needs { Window } {
