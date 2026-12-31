@@ -54,15 +54,17 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     Window.point_size(c, 13.0)
     let mx = d.mx
     let my = d.my
-    let ids = entries(d.menu,d.query)
+    let ids = entries(d.menu,d.query,d.profiles)
     let limit = visible(d)
     let first = (d.choice+1).saturating_sub(limit)
     let count = std.num.min(limit,ids.len())
-    let profile = if d.profile == 0 { "Sistema" } else { caption(d.profile) }
+    let profile = if d.profile == 0 { "Sistema" } else { d.profiles[d.profile-1].name.clone() }
     let title = match d.menu {
         1 => "Perfiles", 2 => "Buscar: ${d.query}", 3 => "> ${d.query}",
         4 => "Pestaña", 5 => "Panel", 6 => "${profile}   ·   ${d.zoom} pt",
         7 => "Nombre: ${d.query}", 8 => "¿Pegar varias líneas?",
+        11 => "Revisá settings.json",
+        12 => "Ejecutable no disponible",
         10 => "Cola de entrada llena",
         _ => "Error al guardar ajustes",
     }
@@ -74,7 +76,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
         if i+first == d.choice || (d.mouse_y >= y && d.mouse_y < y+32 && d.mouse_x >= mx && d.mouse_x < mx+296) {
             rect(c,mx+4,y,288,32,0x454545)
         }
-        label(c,mx+14,y+21,caption(ids[first+i]),0xffffff)
+        label(c,mx+14,y+21,caption(ids[first+i],d.profiles),0xffffff)
     }
 }
 

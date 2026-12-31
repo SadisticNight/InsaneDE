@@ -1,0 +1,100 @@
+namespace insane_terminal
+
+priv struct Profile {
+    guid: str,
+    name: str,
+    command: str,
+    directory: str = "",
+    hidden: bool = false,
+}
+
+priv fn builtins() -> Vec<Profile> {
+    [
+        Profile { guid: "zsh", name: "Zsh", command: "/usr/bin/zsh" },
+        Profile { guid: "bash", name: "Bash", command: "/bin/bash" },
+        Profile { guid: "sh", name: "Shell POSIX", command: "/bin/sh" },
+    ]
+}
+
+priv fn field(obj: std.json.Value, key: str, fallback: str) -> str {
+    let v = obj.get(key) ?? return fallback.clone()
+    v.as_str() ?? fallback.clone()
+}
+
+priv fn by_guid(profiles: Vec<Profile>, guid: str) -> u64 {
+    for i in 0..profiles.len() {
+        if profiles[i].guid == guid { return i+1 }
+    }
+    0
+}
+
+priv fn selected(d: Desk, id: u64, shell: str) -> Profile {
+    if id == 0 || id > d.profiles.len() {
+        return Profile { guid: "", name: "", command: shell.clone() }
+    }
+    d.profiles[id-1].clone()
+}
+
+// Parse into a fresh list. An invalid edit must never discard the active settings.
+priv fn apply_profiles(mut d: Desk, text: str) -> bool {
+    let root = std.json.Value.parse(text) ?? return false
+    let profiles = root.get("profiles") ?? return false
+    let defaults = profiles.get("defaults") ?? .Null
+    let list = profiles.get("list") ?? return false
+    let next: Vec<Profile> = []
+    if list.len() > 64 { return false }
+    for i in 0..list.len() {
+        let item = list.at(i) ?? return false
+        let name = field(item,"name","")
+        let guid = field(item,"guid",name)
+        let command = field(item,"commandline",field(defaults,"commandline",""))
+        let directory = field(item,"startingDirectory",field(defaults,"startingDirectory",""))
+        let flag = item.get("hidden") ?? .Null
+        if name.is_empty() || name.len() > 64 || guid.is_empty() || guid.len() > 48 || by_guid(next,guid) != 0 { return false }
+        if !command.starts_with("/") || command.len() > 256 || directory.len() > 256 { return false }
+        if name.contains("\x00") || command.contains("\x00") || directory.contains("\x00") || guid.contains("\n") || guid.contains("\r") { return false }
+        next.push(Profile { guid, name, command, directory, hidden: flag.as_bool() ?? false })
+    }
+    if next.is_empty() { return false }
+    let default_id = by_guid(next,field(root,"defaultProfile",""))
+    let id = if default_id == 0 { 1u64 } else { default_id }
+    if next[id-1].hidden {
+        id = 0
+        for i in 0..next.len() {
+            if !next[i].hidden { id = i+1; break }
+        }
+        if id == 0 { return false }
+    }
+    d.profiles = move next
+    d.profile = id
+    d.configured = d.profiles[id-1].guid.clone()
+    true
+}
+
+priv fn load_profiles(mut d: Desk) -> bool needs { std.sys.Fs } {
+    if d.config.is_empty() { return false }
+    let bytes = std.sys.Fs.read_regular_bounded("${d.config}/settings.json",1048576) ?? return false
+    apply_profiles(mut d,bytes.to_str() ?? return false)
+}
+
+priv fn next_profile(d: Desk) -> u64 {
+    for i in d.profile..d.profiles.len() {
+        if !d.profiles[i].hidden { return i+1 }
+    }
+    0
+}
+
+priv fn directory_path(path: str, home: str) -> str {
+    if path == "~" { return home.clone() }
+    if path.starts_with("~/") { return "${home}${path[1..path.len()]}" }
+    path.clone()
+}
+
+test "profile defaults, stable identity and invalid reload" {
+    let d = Desk { tabs: [] }
+    assert apply_profiles(mut d,"{\"defaultProfile\":\"B\",\"profiles\":{\"defaults\":{\"commandline\":\"/bin/sh\"},\"list\":[{\"name\":\"A\"},{\"name\":\"B\"}]}}")
+    assert d.profile == 2 && d.profiles[1].command == "/bin/sh"
+    assert !apply_profiles(mut d,"{}")
+    assert d.profile == 2 && by_guid(d.profiles,"B") == 2
+    assert directory_path("~/tool","/home/test") == "/home/test/tool"
+}

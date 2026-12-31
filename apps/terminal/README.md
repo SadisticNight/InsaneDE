@@ -37,3 +37,11 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 - Ctrl+Shift+V y Shift+Insert piden confirmación para varias líneas. La opción inicial cancela. Usá flecha abajo y Enter para aceptar.
 
 La interfaz usa OpenMono Kinky. Instalar la familia desde [OpenMono](https://github.com/anomalyco/openmono/releases/tag/v1.002) para obtener las métricas previstas. Cairo usa una fuente de sustitución si falta. En Wayland la presentación usa dos búferes wl_shm. En reposo se espera la actividad del compositor y de las PTY. Durante repetición de teclado o con otros controladores se conservan esperas de hasta 8 ms. La equivalencia de latencia con rx-terminal requiere medición comparativa.
+
+## Perfiles independientes
+
+El archivo opcional `$XDG_CONFIG_HOME/insane-terminal/settings.json` (por defecto `~/.config/insane-terminal/settings.json`) admite `defaultProfile`, `profiles.defaults` y `profiles.list`. Ver [settings.example.json](settings.example.json). Usá identificadores únicos y rutas absolutas. Como en rx-terminal, los argumentos de `commandline` se separan por espacios, sin interpretar comillas ni ejecutar una shell intermedia. Con `hidden: true` el perfil no aparece en el menú. Se admiten hasta 64 perfiles y 1 MiB de JSON.
+
+Ctrl+Shift+F5 recarga los perfiles sin reiniciar las sesiones. Ctrl+Shift+1…9 abre el perfil correspondiente. Ctrl+Shift+D recupera el perfil por su identificador. Pestañas y divisiones heredan el directorio de la sesión activa desde /proc. El archivo de estado `settings` conserva zoom y perfil elegido sin sobrescribir el JSON.
+
+El directorio se puede indicar con `-d`, `--cwd`, `--directory` o `--working-directory`. Para ejecutar otro programa usá `-e`, `--execute` o `--` y su ruta absoluta. Ejemplo: `insane-terminal --cwd=/tmp --execute /bin/bash -l`.

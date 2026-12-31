@@ -61,6 +61,9 @@ jobs:
           test "$(printf 'hello\r\033[32mH' | ../../build/insane-terminal --snapshot)" = Hello
           SDL_VIDEODRIVER=dummy timeout 15 ../../build/insane-terminal -e /bin/sh -c 'test -t 0 && test -t 1 && stty size > "$RUNNER_TEMP/grid"'
           grep -qx '28 96' "$RUNNER_TEMP/grid"
+          SDL_VIDEODRIVER=dummy timeout 15 ../../build/insane-terminal --cwd="$RUNNER_TEMP" --execute /bin/sh -c 'pwd > "$RUNNER_TEMP/cwd"; echo "$COLORTERM" > "$RUNNER_TEMP/color"'
+          test "$(cat "$RUNNER_TEMP/cwd")" = "$RUNNER_TEMP"
+          grep -qx truecolor "$RUNNER_TEMP/color"
       - uses: actions/upload-artifact@v4
         with:
           name: insane-terminal-linux

@@ -213,22 +213,46 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let shell = std.sys.Env.var("SHELL") ?? "/bin/sh"
         let home = std.sys.Env.var("HOME") ?? ""
         let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
-        let desk = Desk { tabs: [] }
+        let desk = Desk { tabs: [], profiles: builtins(), home: home.clone() }
         if base.starts_with("/") && base != "/.config" {
             desk.config = "${base}/insane-terminal"
+            let _ = load_profiles(mut desk)
             restore(mut desk,std.sys.Fs.read_text("${base}/insane-terminal/settings") ?? "")
         }
-        let argv: Vec<str> = [profile_path(desk.profile,shell)]
-        if args.len() > 0 {
-            if args[0] != "-e" || args.len() < 2 { return 2 }
-            argv = args.slice(1, args.len())
+        let profile = selected(desk,desk.profile,shell)
+        let argv = std.text.split_whitespace(profile.command)
+        let cwd = directory_path(profile.directory,home)
+        let at = 0u64
+        while at < args.len() {
+            let flag = args[at]
+            if flag == "-d" || flag == "--working-directory" || flag == "--directory" || flag == "--cwd" {
+                if at+1 >= args.len() || args[at+1].is_empty() { return 2 }
+                cwd = directory_path(args[at+1],home)
+                at += 2
+            } else if flag.starts_with("--directory=") || flag.starts_with("--working-directory=") || flag.starts_with("--cwd=") {
+                let sep = flag.find("=") ?? return 2
+                if sep+1 == flag.len() { return 2 }
+                cwd = directory_path(flag[sep+1..flag.len()].clone(),home).clone()
+                at += 1
+            } else { break }
+        }
+        if args.len() > at {
+            if (args[at] != "-e" && args[at] != "--execute" && args[at] != "--") || args.len() < at+2 { return 2 }
+            argv = args.slice(at+1, args.len())
+            if at == 0 { cwd = "" }
         }
         let env: Vec<str> = []
         for entry in std.sys.inherited_env() {
-            if !entry.starts_with("TERM=") { env.push(entry.clone()) }
+            if !entry.starts_with("TERM=") && !entry.starts_with("COLORTERM=") { env.push(entry.clone()) }
         }
         env.push("TERM=xterm-256color")
-        let p = spawn_pane(argv,env)?
+        env.push("COLORTERM=truecolor")
+        if argv.is_empty() { return 2 }
+        let p = spawn_pane(argv,env,cwd)?
+        if args.len() == at {
+            p.guid = profile.guid.clone()
+            if !profile.name.is_empty() { p.name = profile.name.clone() }
+        }
         desk.tabs.push(Tab { panes: [move p] })
         let result = try display(mut desk,shell,env)
         cleanup(desk)

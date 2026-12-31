@@ -49,25 +49,32 @@ priv fn find_previous(mut p: Pane, query: str) {
     }
 }
 
-priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     let i = d.tabs[t].focus
     d.refresh = true
     d.menu = 0
-    let preferred = profile_path(d.profile,shell)
+    if id >= 100 {
+        let index = id-100
+        if index < d.profiles.len() && !d.profiles[index].hidden {
+            let p = d.profiles[index].clone()
+            open_pane(mut d,p,env,0)?
+        }
+        return
+    }
+    let preferred = selected(d,d.profile,shell)
     match id {
-        1 => open_pane(mut d,"/usr/bin/zsh",env,0)?,
-        2 => open_pane(mut d,"/bin/bash",env,0)?,
-        3 => open_pane(mut d,"/bin/sh",env,0)?,
+        23 => { if !load_profiles(mut d) { popup(mut d,11,40,40) } },
         4 | 5 => open_pane(mut d,preferred,env,id-3)?,
         6 => popup(mut d,2,40,40),
         7 | 8 => clipboard(mut d,id == 8),
         9 => close_at(mut d,t,i),
         10 => open_pane(mut d,preferred,env,0)?,
         11 => {
-            let name = d.tabs[t].panes[i].name
-            let path = match name { "bash" => "/bin/bash", "zsh" => "/usr/bin/zsh", "sh" => "/bin/sh", _ => preferred.clone() }
-            open_pane(mut d,path,env,0)?
+            let guid = d.tabs[t].panes[i].guid
+            let index = by_guid(d.profiles,guid)
+            let p = selected(d,if index == 0 && !guid.is_empty() { d.profile } else { index },shell)
+            open_pane(mut d,p,env,0)?
         },
         12 => popup(mut d,7,40,40),
         13 => {
@@ -83,7 +90,7 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
         15 => popup(mut d,6,40,40),
         16 => popup(mut d,3,40,40),
         17 | 18 | 19 | 20 => {
-            if id == 20 { d.profile = (d.profile+1)%4 }
+            if id == 20 { d.profile = next_profile(d) }
             else { d.zoom = if id == 17 { std.num.min(32,d.zoom+1) } else if id == 18 { std.num.max(8,d.zoom-1) } else { 11 } }
             d.save = true
             popup(mut d,6,40,40)
@@ -98,7 +105,7 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
     }
 }
 
-priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let kind = ev[0] & 0xffffffff
     let t = d.active
     let i = d.tabs[t].focus
@@ -140,7 +147,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
     let plus = 8 + tw*d.tabs.len()
     if d.menu != 0 {
         if !down { return }
-        let ids = entries(d.menu,d.query)
+        let ids = entries(d.menu,d.query,d.profiles)
         let start = (d.choice+1).saturating_sub(visible(d))
         let row = y.saturating_sub(d.my+40)/32
         if x >= d.mx && x < d.mx+296 && y >= d.my+40 && row < visible(d) && start+row < ids.len() && button == 1 {
@@ -211,7 +218,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
 }
 
 priv fn keyboard(mut d: Desk, ev: Vec<u64>, w: Handle, shell: str, env: Vec<str>)
-needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     let i = d.tabs[t].focus
     let sym = (ev[2] >> 32).to_u32()
@@ -238,7 +245,7 @@ needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     }
     if d.menu != 0 {
         d.refresh = true
-        let ids = entries(d.menu,d.query)
+        let ids = entries(d.menu,d.query,d.profiles)
         if sym == 27 { d.menu = 0; d.pending = "" }
         else if sym == 13 {
             if d.menu == 2 { find_previous(mut d.tabs[t].panes[i],d.query) }
@@ -255,9 +262,10 @@ needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     if ctrl && sym == 44 { popup(mut d,6,40,40); return }
     if shift && sym == 1073741897 { action(mut d,8,shell,env)?; return }
     if ctrl && shift {
+        if sym >= 49 && sym <= 57 { action(mut d,100+sym.to_u64()-49,shell,env)?; return }
         let id: u64 = match sym {
             116 => 10, 100 => 11, 119 => 9, 99 => 7, 118 => 8,
-            102 => 6, 101 => 4, 111 => 5, 49 => 1, 50 => 2, 0x33 => 3,
+            102 => 6, 101 => 4, 111 => 5, 1073741886 => 23,
             _ => 0,
         }
         if id != 0 { action(mut d,id,shell,env)?; return }

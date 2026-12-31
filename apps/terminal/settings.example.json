@@ -1,0 +1,11 @@
+{
+  "defaultProfile": "zsh",
+  "profiles": {
+    "defaults": { "startingDirectory": "~" },
+    "list": [
+      { "guid": "zsh", "name": "Zsh", "commandline": "/usr/bin/zsh" },
+      { "guid": "bash", "name": "Bash", "commandline": "/bin/bash" },
+      { "guid": "sh", "name": "Shell POSIX", "commandline": "/bin/sh" }
+    ]
+  }
+}

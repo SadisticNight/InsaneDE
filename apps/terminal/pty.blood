@@ -9,6 +9,8 @@ priv struct Ready { fd: i32, events: i16, returned: i16 }
 priv struct Size { rows: u16, cols: u16, width: u16, height: u16 }
 
 priv extern service Unix {
+    fn change_dir(path: std.ffi.CStr) -> i32 = "chdir"
+    fn executable(path: std.ffi.CStr, mode: i32) -> i32 = "access"
     fn cloexec(fd: i32, op: i32, ...value: i32) -> i32 = "fcntl"
     fn spawn(mut fd: i32, name: Option<Handle>, attrs: Option<Handle>, size: Size) -> i32 = "forkpty"
     fn stop(code: i32) = "_exit"

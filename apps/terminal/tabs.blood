@@ -7,6 +7,7 @@ priv struct Pane {
     pid: i32,
     vtstate: vt.Terminal,
     name: str,
+    guid: str = "",
     dead: bool = false,
     last_cursor: u64 = 0,
 }
@@ -43,6 +44,9 @@ priv struct Desk {
     choice: u64 = 0,
     pending: str = "",
     profile: u64 = 0,
+    profiles: Vec<Profile> = [],
+    configured: str = "",
+    home: str = "",
     save: bool = false,
     config: str = "",
     width: u64 = 892,
@@ -55,11 +59,16 @@ priv struct Desk {
     query: str = "",
 }
 
-priv fn spawn_pane(argv: Vec<str>, env: Vec<str>) -> Pane needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn spawn_pane(argv: Vec<str>, env: Vec<str>, cwd: str) -> Pane needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let fd: i32 = -1
     let pid = Unix.spawn(mut fd, .None, .None, Size { rows: 28, cols: 96, width: 0, height: 0 })
     if pid < 0 { fail std.sys.io_of(std.os.EIO, "forkpty") }
     if pid == 0 {
+        if !cwd.is_empty() {
+            provide { std.mem.Arena } {
+                if Unix.change_dir(std.ffi.CStr.from_str(cwd) ?? c"") != 0 { Unix.stop(126) }
+            }
+        }
         let _ = std.sys.ProcSys.execve(argv[0], argv, env) ?? -1
         Unix.stop(127)
     }
@@ -117,12 +126,25 @@ priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
     d.refresh = true
 }
 
-priv fn open_pane(mut d: Desk, shell: str, env: Vec<str>, split: u64)
+priv fn open_pane(mut d: Desk, profile: Profile, env: Vec<str>, split: u64)
 needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     if split == 0 && d.tabs.len() >= 16 { return }
     if split != 0 && d.tabs[t].panes.len() >= 16 { return }
-    let p = spawn_pane([shell.clone()], env)?
+    let pid = d.tabs[t].panes[d.tabs[t].focus].pid
+    let argv = std.text.split_whitespace(profile.command)
+    if argv.is_empty() { return }
+    let cwd = "/proc/${pid}/cwd"
+    provide { std.mem.Arena } {
+        if Unix.executable(std.ffi.CStr.from_str(argv[0]) ?? c"",1) != 0 {
+            popup(mut d,12,40,40)
+            return
+        }
+        if Unix.executable(std.ffi.CStr.from_str(cwd) ?? c"",1) != 0 { cwd = directory_path(profile.directory,d.home) }
+    }
+    let p = spawn_pane(argv,env,cwd)?
+    p.guid = profile.guid.clone()
+    if !profile.name.is_empty() { p.name = profile.name.clone() }
     if split == 0 {
         d.active = d.tabs.len()
         d.tabs.push(Tab { panes: [move p] })
