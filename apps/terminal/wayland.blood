@@ -5,6 +5,16 @@ namespace insane_terminal
 // Linux x86_64: wl_argument is one 64-bit union, SDL_SysWMinfo starts with
 // version + subsystem, followed by the native display and surface pointers.
 priv extern service Wayland {
+    fn file(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
+    fn length(fd: i32, size: u64) -> i32 = "ftruncate"
+    fn map(addr: u64, bytes: u64, prot: i32, flags: i32, fd: i32, offset: u64) -> u64 = "mmap"
+    fn unmap(addr: u64, bytes: u64) -> i32 = "munmap"
+    fn blit(dest: u64, source: Handle, count: u64) -> u64 = "memcpy"
+    fn sync(display: u64) -> i32 = "wl_display_roundtrip"
+    fn flush(display: u64) -> i32 = "wl_display_flush"
+    fn socket(display: u64) -> i32 = "wl_display_get_fd"
+    fn get(proxy: u64) -> u64 = "wl_proxy_get_user_data"
+    fn set(proxy: u64, data: u64) = "wl_proxy_set_user_data"
     fn info(w: Handle, @ptr mut data: [u64]) -> i32 = "SDL_GetWindowWMInfo"
     fn symbol(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym"
     fn copy_args(@ptr mut out: [u64], src: u64, count: u64) -> u64 = "memmove"
@@ -15,8 +25,10 @@ priv extern service Wayland {
     fn push(@ptr mut event: [u64]) -> i32 = "SDL_PushEvent"
 }
 
-@derive(Copy)
 priv struct Observer {
+    display: u64 = 0,
+    surface: u64 = 0,
+    shm: u64 = 0,
     registry: u64 = 0,
     seat: u64 = 0,
     pointer: u64 = 0,
@@ -26,13 +38,28 @@ priv struct Observer {
 }
 
 @c_fn("insane_dispatch")
-pub fn insane_dispatch(tag: u64, _proxy: u64, op: u32, _msg: u64, args: u64) -> i32 needs { Wayland } {
+pub fn insane_dispatch(tag: u64, proxy: u64, op: u32, _msg: u64, args: u64) -> i32 needs { Wayland } {
+    if tag == 4 {
+        let release = Vec.filled(8,0u64)
+        release[0] = 0x8104
+        release[2] = proxy
+        let _ = Wayland.push(mut release)
+        return 0
+    }
     if args == 0 { return 0 }
     if (tag == 1 && op != 0) || (tag == 2 && op != 0) || (tag == 3 && op != 3) { return 0 }
     let event = Vec.filled(8,0u64)
     let words = if tag == 1 { 3u64 } else if tag == 2 { 1u64 } else { 4u64 }
     let _ = Wayland.copy_args(mut event,args,words*8)
     let value = event[0] & 0xffffffff
+    if tag == 1 && Wayland.same(event[1],c"wl_shm") == 0 {
+        let iface = Wayland.symbol(0,c"wl_shm_interface")
+        if iface != 0 {
+            let obj = Wayland.request(proxy,0,iface,1,0,[value,event[1],1,0])
+            Wayland.set(proxy,obj)
+        }
+        return 0
+    }
     if tag == 1 && Wayland.same(event[1],c"wl_seat") != 0 { return 0 }
     if tag == 3 {
         if (event[2]&0xffffffff) != 272 || (event[3]&0xffffffff) != 1 { return 0 }
@@ -61,12 +88,16 @@ priv fn watch_window(w: Handle) -> Observer needs { Wayland } {
     data[0] = 2 + (22 << 16)
     if Wayland.info(w,mut data) == 0 || (data[0] >> 32) != 6 { return Observer {} }
     let iface = Wayland.symbol(0,c"wl_registry_interface")
-    Observer { registry: observe(data[1],1,iface,1,[0]) }
+    let registry = observe(data[1],1,iface,1,[0])
+    if registry == 0 { return Observer {} }
+    let _ = Wayland.sync(data[1])
+    Observer { registry, display: data[1], surface: data[2], shm: Wayland.get(registry) }
 }
 
 priv fn unwatch(o: Observer) needs { Wayland } {
     if o.pointer != 0 { Wayland.destroy(o.pointer) }
     if o.seat != 0 { Wayland.destroy(o.seat) }
+    if o.shm != 0 { Wayland.destroy(o.shm) }
     if o.registry != 0 { Wayland.destroy(o.registry) }
 }
 

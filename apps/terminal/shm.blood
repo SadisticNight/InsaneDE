@@ -1,0 +1,63 @@
+namespace insane_terminal
+
+// Same ownership as core-ui's ShmSurfaceBuffer. A wl_buffer is writable
+// only before attach or after the compositor has sent wl_buffer.release.
+@derive(Copy)
+priv struct Frames {
+    first: u64 = 0,
+    second: u64 = 0,
+    busy_first: bool = false,
+    busy_second: bool = false,
+    address: u64 = 0,
+    bytes: u64 = 0,
+}
+
+priv fn free_frames(f: Frames) needs { Wayland } {
+    for obj in [f.first,f.second] {
+        if obj != 0 { let _ = Wayland.request(obj,0,0,1,1,[0]) }
+    }
+    if f.address != 0 { let _ = Wayland.unmap(f.address,2*f.bytes) }
+}
+
+priv fn allocate_frames(shm: u64, w: u64, h: u64) -> Frames needs { Unix, Wayland } fails { std.sys.IoError } {
+    if shm == 0 { return Frames {} }
+    let fd = Wayland.file(c"insane-terminal",1)
+    if fd < 0 { fail std.sys.io_of(std.os.EIO,"memfd") }
+    defer close_frame_fd(fd)
+    let bytes = w*h*4
+    if Wayland.length(fd,2*bytes) != 0 { fail std.sys.io_of(std.os.EIO,"size shm") }
+    let address = Wayland.map(0,2*bytes,3,1,fd,0)
+    if address == std.u64.MAX || address == 0 { fail std.sys.io_of(std.os.EIO,"map shm") }
+    let pool_type = Wayland.symbol(0,c"wl_shm_pool_interface")
+    let buffer_type = Wayland.symbol(0,c"wl_buffer_interface")
+    let pool = Wayland.request(shm,0,pool_type,1,0,[0,fd.to_u64(),bytes*2])
+    if pool == 0 {
+        let _ = Wayland.unmap(address,2*bytes)
+        fail std.sys.io_of(std.os.EIO,"create pool")
+    }
+    let a = observe(pool,0,buffer_type,4,[0,0,w,h,w*4,1])
+    let b = observe(pool,0,buffer_type,4,[0,bytes,w,h,w*4,1])
+    let _ = Wayland.request(pool,1,0,1,1,[0])
+    let f = Frames { first: a, second: b, bytes, address }
+    if a == 0 || b == 0 {
+        free_frames(f)
+        fail std.sys.io_of(std.os.EIO,"create buffers")
+    }
+    f
+}
+
+priv fn present_shm(mut f: Frames, o: Observer, source: Handle, width: u64, height: u64) needs { Wayland } {
+    let second = f.busy_first
+    let buffer = if second { f.second } else { f.first }
+    let dest = if second { f.address+f.bytes } else { f.address }
+    let _ = Wayland.blit(dest,source,f.bytes)
+    if second { f.busy_second = true } else { f.busy_first = true }
+    let _ = Wayland.request(o.surface,1,0,1,0,[buffer,0,0])
+    let _ = Wayland.request(o.surface,2,0,1,0,[0,0,width,height])
+    let _ = Wayland.request(o.surface,6,0,1,0,[0])
+    let _ = Wayland.flush(o.display)
+}
+
+priv fn close_frame_fd(fd: i32) needs { Unix } {
+    let _ = Unix.close(fd)
+}

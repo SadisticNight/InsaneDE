@@ -63,3 +63,11 @@ priv fn key(sym: u32) -> str {
         127 => "\x1b[3~", _ => "",
     }
 }
+
+priv fn release_renderer(r: Option<Handle>) needs { Window } {
+    if r is .Some(handle) { Window.release(handle) }
+}
+
+priv fn release_texture(t: Option<Handle>) needs { Window } {
+    if t is .Some(handle) { Window.drop_texture(handle) }
+}
