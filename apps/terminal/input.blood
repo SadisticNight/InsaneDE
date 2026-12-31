@@ -88,6 +88,10 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
     let kind = ev[0] & 0xffffffff
     let t = d.active
     let i = d.tabs[t].focus
+    if kind == 0x403 && d.menu == 6 {
+        settings_key(mut d,if (ev[2] >> 63) == 1 { 1073741905 } else { 1073741906 },false)
+        return
+    }
     if kind == 0x403 {
         if report_mouse(mut d,kind,ev[2],d.mouse_x,d.mouse_y,w,h) { return }
         let wheel = if (ev[2] >> 63) == 1 { -1i64 } else { 1i64 }
@@ -131,6 +135,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
     let plus = 8 + tw*d.tabs.len()
     if d.menu != 0 {
         if !down { return }
+        if d.menu == 6 { settings_click(mut d,x,y); return }
         let ids = entries(d.menu,d.query,d.profiles)
         let start = (d.choice+1).saturating_sub(visible(d))
         let row = y.saturating_sub(d.my+40)/32
@@ -238,6 +243,7 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         }
         return
     }
+    if d.menu == 6 { settings_key(mut d,sym,shift); return }
     if d.menu != 0 {
         d.refresh = true
         let ids = entries(d.menu,d.query,d.profiles)
@@ -262,6 +268,7 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         }
         return
     }
+    if ctrl && shift && sym == 44 { d.section = 0; d.choice = 3; settings_action(mut d); return }
     if ctrl && sym == 44 { popup(mut d,6,40,40); return }
     if shift && sym == 1073741897 { action(mut d,8,shell,env)?; return }
     if ctrl && shift {

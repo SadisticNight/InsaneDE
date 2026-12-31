@@ -61,7 +61,8 @@ priv fn store_settings(d: Desk) needs { std.sys.Fs } fails { std.sys.IoError } {
     if d.config.is_empty() { return }
     std.sys.Fs.make_dir_all(d.config)?
     let guid = if d.profile == 0 { "" } else { d.profiles[d.profile-1].guid.clone() }
-    let value = "default=${d.configured}\nguid=${guid}\nzoom=${d.zoom}\nprofile=${d.profile}\n"
+    let scheme = if d.theme == 0 { "" } else { d.schemes[d.theme-1].name.clone() }
+    let value = "theme=${scheme}\nfont=${d.font_id}\ncursor=${d.cursor_shape}\nscrollbar=${d.scrollbar}\nintegration=${d.integration}\ndefault=${d.configured}\nguid=${guid}\nzoom=${d.zoom}\nprofile=${d.profile}\n"
     std.sys.Fs.write_atomic("${d.config}/settings",value)?
 }
 
@@ -70,6 +71,15 @@ priv fn restore(mut d: Desk, data: str) {
     let guid = ""
     let legacy = 0u64
     for line in data.split("\n") {
+        if line.starts_with("theme=") && line.len() > 6 {
+            let name = line[6..line.len()]
+            let idx = scheme_index(d.schemes,name)
+            if d.schemes[idx].name == name { d.theme = idx+1 }
+        }
+        if line.starts_with("font=") { d.font_id = std.num.min(2,std.num.parse_u64(line[5..line.len()]) ?? 0) }
+        if line.starts_with("cursor=") { d.cursor_shape = std.num.min(2,std.num.parse_u64(line[7..line.len()]) ?? 0) }
+        if line.starts_with("scrollbar=") { d.scrollbar = line != "scrollbar=false" }
+        if line.starts_with("integration=") { d.integration = line != "integration=false" }
         if line.starts_with("zoom=") { d.zoom = std.num.clamp(std.num.parse_u64(line[5..line.len()]) ?? 11,8,32) }
         if line.starts_with("default=") { configured = line[8..line.len()].clone() }
         if line.starts_with("guid=") { guid = line[5..line.len()].clone() }

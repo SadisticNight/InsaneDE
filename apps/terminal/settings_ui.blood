@@ -1,0 +1,147 @@
+namespace insane_terminal
+
+priv fn settings_box(d: Desk) -> Area {
+    let w = std.num.min(d.width.saturating_sub(12),660)
+    let h = std.num.min(d.height.saturating_sub(48),390)
+    Area { x: (d.width-w)/2, y: 40+(d.height-40-h)/2, w, h }
+}
+
+priv fn settings_count(d: Desk) -> u64 {
+    match d.section { 0 => 4, 1 => 6, 2 => d.schemes.len()+1, _ => 8 }
+}
+
+priv fn settings_visible(a: Area) -> u64 {
+    std.num.max(1,a.h.saturating_sub(99)/34)
+}
+
+priv fn settings_pair(d: Desk, i: u64) -> (str,str) {
+    if d.section == 0 {
+        let profile = if d.profile == 0 { "Sistema" } else { d.profiles[d.profile-1].name.clone() }
+        return match i {
+            0 => ("Perfil inicial",profile),
+            1 => ("Integración de shell",if d.integration { "Sí" } else { "No" }),
+            2 => ("Recargar JSON","Ctrl+Shift+F5"),
+            _ => ("Editar JSON","Abrir"),
+        }
+    }
+    if d.section == 1 {
+        return match i {
+            0 => ("Fuente",match d.font_id { 1 => "Hack Nerd Font", 2 => "Monospace", _ => "OpenMono Kinky" }),
+            1 => ("Aumentar tamaño","${d.zoom} pt  +"),
+            2 => ("Reducir tamaño","${d.zoom} pt  -"),
+            3 => ("Restablecer tamaño","11 pt"),
+            4 => ("Cursor",match d.cursor_shape { 1 => "Subrayado", 2 => "Bloque", _ => "Barra" }),
+            _ => ("Desplazamiento",if d.scrollbar { "Visible" } else { "Oculto" }),
+        }
+    }
+    if d.section == 2 {
+        let name = if i == 0 { "Por perfil" } else { d.schemes[i-1].name.clone() }
+        return (name,if d.theme == i { "Activo" } else { "" })
+    }
+    match i {
+        0 => ("Nueva pestaña","Ctrl+Shift+T"), 1 => ("Duplicar","Ctrl+Shift+D"),
+        2 => ("Dividir vertical","Ctrl+Shift+E"), 3 => ("Dividir horizontal","Ctrl+Shift+O"),
+        4 => ("Buscar","Ctrl+Shift+F"), 5 => ("Paleta","Ctrl+Shift+P"),
+        6 => ("Prompt anterior","Ctrl+Shift+Z"), _ => ("Prompt siguiente","Ctrl+Shift+X"),
+    }
+}
+
+priv fn draw_settings(c: Handle, d: Desk) needs { Window, std.mem.Arena } {
+    let a = settings_box(d)
+    let x = a.x
+    let y = a.y
+    let w = a.w
+    rect(c,x,y,w,a.h,0x505050)
+    rect(c,x+1,y+1,w-2,a.h-2,0x202020)
+    Window.point_size(c,15.0)
+    label(c,x+16,y+26,"Configuración",0xffffff)
+    label(c,x+w-27,y+26,"×",0xffffff)
+    Window.point_size(c,if w < 460 { 11.0 } else { 13.0 })
+    let names = ["Inicio","Aspecto","Colores","Atajos"]
+    for j in 0..4 {
+        let px = x+j*(w/4)
+        if d.section == j {
+            rect(c,px+4,y+41,w/4-8,32,0x343434)
+            rect(c,px+4,y+72,w/4-8,2,0x60cdff)
+        }
+        label(c,px+12,y+62,names[j],0xf3f3f3)
+    }
+    let rows = settings_visible(a)
+    let first = (d.choice+1).saturating_sub(rows)
+    for j in 0..std.num.min(settings_count(d),rows) {
+        let i = first+j
+        let py = y+84+j*34
+        let hot = d.mouse_x >= x+8 && d.mouse_x < x+w-8 && d.mouse_y >= py && d.mouse_y < py+34
+        rect(c,x+9,py,w-18,32,if hot || i == d.choice { 0x3a3a3a } else { 0x292929 })
+        if i == d.choice { rect(c,x+9,py+6,3,20,0x60cdff) }
+        let (name,value) = settings_pair(d,i)
+        let max_len = std.num.min(name.len(),(w/2-18)/8)
+        label(c,x+20,py+21,name[0..name.floor_char_boundary(max_len)],0xf6f6f6)
+        let end = value.floor_char_boundary(std.num.min(value.len(),(w/2-20)/8))
+        label(c,x+w-20-end*8,py+21,value[0..end],0x98dcff)
+        if d.section == 2 && i > 0 {
+            let size = std.num.min(18,(w/2-80)/8)
+            for k in 0..8 { rect(c,x+w/2+k*size,py+9,size,14,d.schemes[i-1].ansi[k]) }
+        }
+    }
+}
+
+priv fn settings_action(mut d: Desk) needs { Window, std.sys.Fs } {
+    let i = d.choice
+    if d.section == 3 { return }
+    if d.section == 0 {
+        if i == 0 { d.profile = next_profile(d) }
+        else if i == 1 { d.integration = !d.integration }
+        else if i == 2 {
+            if !load_profiles(mut d) { popup(mut d,11,40,40) }
+            return
+        } else {
+            provide { std.mem.Arena } {
+                let path = "file://${d.config}/settings.json"
+                if Window.open_uri(std.ffi.CStr.from_str(path) ?? c"") != 0 { popup(mut d,13,40,40) }
+            }
+            return
+        }
+    } else if d.section == 1 {
+        match i {
+            0 => { d.font_id = (d.font_id+1)%3 },
+            1 => { d.zoom = std.num.min(32,d.zoom+1) },
+            2 => { d.zoom = std.num.max(8,d.zoom-1) },
+            3 => { d.zoom = 11 },
+            4 => { d.cursor_shape = (d.cursor_shape+1)%3 },
+            _ => { d.scrollbar = !d.scrollbar },
+        }
+    } else { d.theme = i }
+    d.save = true
+}
+
+priv fn settings_key(mut d: Desk, sym: u32, shift: bool) needs { Window, std.sys.Fs } {
+    let count = settings_count(d)
+    d.refresh = true
+    if sym == 27 { d.menu = 0 }
+    else if sym == 9 || sym == 1073741903 || sym == 1073741904 {
+        let back = sym == 1073741904 || (sym == 9 && shift)
+        d.section = (d.section+if back { 3 } else { 1 })%4
+        d.choice = 0
+    } else if sym == 1073741905 || sym == 1073741906 {
+        d.choice = (d.choice+if sym == 1073741905 { 1 } else { count-1 })%count
+    } else if sym == 13 || sym == 32 { settings_action(mut d) }
+}
+
+priv fn settings_click(mut d: Desk, x: u64, y: u64) needs { Window, std.sys.Fs } {
+    let a = settings_box(d)
+    if x < a.x || x >= a.x+a.w || y < a.y || y >= a.y+a.h { d.menu = 0; return }
+    if y < a.y+40 && x >= a.x+a.w-40 { d.menu = 0; return }
+    if y >= a.y+40 && y < a.y+76 {
+        d.section = std.num.min(3,(x-a.x)/(a.w/4))
+        d.choice = 0
+    } else if y >= a.y+84 {
+        let row = (y-a.y-84)/34
+        let rows = settings_visible(a)
+        let index = (d.choice+1).saturating_sub(rows)+row
+        if row < rows && index < settings_count(d) {
+            d.choice = index
+            settings_action(mut d)
+        }
+    }
+}

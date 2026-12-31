@@ -94,6 +94,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 let _ = Window.hit(w,insane_hit,registered)
             }
             if resized { break }
+            if d.refresh { sync_themes(mut d) }
             let (cw,ch) = grid(d.zoom)
             let active = d.active
             let redraw = d.refresh
@@ -155,18 +156,20 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 if d.scanning is .None && Window.queued(0,65535) == 0 { wait_events(d,mut descriptors,observer.display,held) }
                 continue
             }
-            if d.refresh { rect(c,0,0,ww,hh,0x0c0c0c) }
-            let focus = d.tabs[active].focus
-            for i in 0..d.tabs[active].panes.len() {
-                let a = area(d.tabs[active],i,ww,hh)
-                let zoom = d.zoom
-                let full = d.refresh || d.menu != 0
-                paint(mut d.tabs[active].panes[i],c,a,i == focus,zoom,full)
-                if a.y > 40 { rect(c,a.x,a.y,a.w,1,0x606060) }
-                if a.x > 0 { rect(c,a.x,a.y,1,a.h,0x606060) }
+            provide { std.mem.Arena } {
+                if d.refresh { rect(c,0,0,ww,hh,0x0c0c0c) }
+                let focus = d.tabs[active].focus
+                for i in 0..d.tabs[active].panes.len() {
+                    let a = area(d.tabs[active],i,ww,hh)
+                    let zoom = d.zoom
+                    let full = d.refresh || d.menu != 0
+                    paint(mut d.tabs[active].panes[i],c,a,i == focus,zoom,full,d.font_id,d.cursor_shape,d.scrollbar)
+                    if a.y > 40 { rect(c,a.x,a.y,a.w,1,0x606060) }
+                    if a.x > 0 { rect(c,a.x,a.y,1,a.h,0x606060) }
+                }
+                d.maximized = (Window.flags(w)&128) != 0
+                chrome(c,d,ww)
             }
-            d.maximized = (Window.flags(w)&128) != 0
-            chrome(c,d,ww)
             Window.flush(surface)
             let .Some(data) = Window.pixels(surface) else { return }
             if renderer is .Some(r) {
@@ -221,7 +224,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         let shell = std.sys.Env.var("SHELL") ?? "/bin/sh"
         let home = std.sys.Env.var("HOME") ?? ""
         let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${home}/.config"
-        let desk = Desk { tabs: [], profiles: builtins(), home: home.clone() }
+        let desk = Desk { tabs: [], profiles: builtins(), schemes: schemes(), home: home.clone() }
         if base.starts_with("/") && base != "/.config" {
             desk.config = "${base}/insane-terminal"
             let _ = load_profiles(mut desk)

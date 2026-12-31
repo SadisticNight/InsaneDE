@@ -6,16 +6,14 @@ priv fn rect(c: Handle, x: u64, y: u64, w: u64, h: u64, rgb: u32) needs { Window
     Window.fill(c)
 }
 
-priv fn label(c: Handle, x: u64, y: u64, text: str, rgb: u32) needs { Window } {
+priv fn label(c: Handle, x: u64, y: u64, text: str, rgb: u32) needs { Window, std.mem.Arena } {
     if text.is_empty() || text == " " { return }
     ink(c, rgb)
     Window.at(c, x.to_f64(), y.to_f64())
-    provide { std.mem.Arena } {
-        Window.text(c, std.ffi.CStr.from_str(text) ?? c"?")
-    }
+    Window.text(c, std.ffi.CStr.from_str(text) ?? c"?")
 }
 
-priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
+priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
     rect(c, 0, 0, width, 40, 0x202020)
     rect(c, 0, 39, width, 1, 0x3d3d3d)
     let tw = tab_width(width, d.tabs.len())
@@ -51,6 +49,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     for k in 0..5 { rect(c, plus+41+k, 20+k, 10-2*k, 1, 0xffffff) }
     caption_buttons(c,d,width)
     if d.menu == 0 { return }
+    if d.menu == 6 { draw_settings(c,d); return }
     Window.point_size(c, 13.0)
     let mx = d.mx
     let my = d.my
@@ -83,10 +82,16 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
     }
 }
 
-priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bool) needs { Window } {
+priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bool, font: u64, shape: u64, scrollbar: bool) needs { Window, std.mem.Arena } {
     if a.w < 32 || a.h < 24 { return }
     let (cw,ch) = grid(zoom)
-    Window.font(c, c"OpenMono Kinky", 0, 0)
+    if font == 1 { Window.font(c,c"Hack Nerd Font Mono",0,0) }
+    else if font == 2 { Window.font(c,c"monospace",0,0) }
+    else { Window.font(c,c"OpenMono Kinky",0,0) }
+    let foreground = packed(p.vtstate.palette_color(.Foreground))
+    let background = packed(p.vtstate.palette_color(.Background))
+    let cursor_color = packed(p.vtstate.palette_color(.Cursor))
+    if full { rect(c,a.x,a.y,a.w,a.h,background) }
     Window.point_size(c, zoom.to_f64()*4.0/3.0)
     let cursor = p.vtstate.cursor()
     let offset = p.vtstate.viewport_offset()
@@ -97,24 +102,41 @@ priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bo
         for x in 0..p.vtstate.cols() {
             let px = a.x+8+x*cw
             let style = p.vtstate.style_at(y,x)
-            let fg = color(p.vtstate, style.fg(), 0xcccccc)
-            let bg = color(p.vtstate, style.bg(), 0x0c0c0c)
+            let fg = color(p.vtstate, style.fg(), foreground)
+            let bg = color(p.vtstate, style.bg(), background)
+            if style.has_attr(vt.ATTR_REVERSE) { let old = fg; fg = bg; bg = old }
+            if style.has_attr(vt.ATTR_HIDDEN) { fg = bg }
             if p.vtstate.selection() is .Some(sel) {
-                if contains_cell(sel,top+y,x) { bg = 0x37577e }
+                if contains_cell(sel,top+y,x) { bg = p.selection_bg }
             }
             rect(c, px, py, cw, ch, bg)
-            label(c, px, py+ch-3, glyph(p.vtstate,y,x), fg)
+            let scalar = p.vtstate.cell(y,x).codepoint()
+            if scalar >= 33 && scalar <= 126 {
+                ink(c,fg)
+                Window.at(c,px.to_f64(),(py+ch-3).to_f64())
+                Window.ascii(c,[scalar.to_u8(),0u8])
+            } else if scalar != 32 { label(c,px,py+ch-3,glyph(p.vtstate,y,x),fg) }
+            if style.has_attr(vt.ATTR_STRIKE) { rect(c,px,py+ch/2,cw,1,fg) }
+            if !(style.underline() is .None) { rect(c,px,py+ch-1,cw,1,fg) }
         }
     }
     if active && cursor.visible && offset == 0 {
-        rect(c, a.x+8+cursor.col*cw, a.y+6+cursor.row*ch, 2, ch, 0xffffff)
+        let x = a.x+8+cursor.col*cw
+        let y = a.y+6+cursor.row*ch
+        if shape == 1 { rect(c,x,y+ch-2,cw,2,cursor_color) }
+        else if shape == 2 {
+            rect(c,x,y,cw,ch,cursor_color)
+            label(c,x,y+ch-3,glyph(p.vtstate,cursor.row,cursor.col),background)
+        } else { rect(c,x,y,2,ch,cursor_color) }
     }
+    if scrollbar {
     let total = p.vtstate.scrollback_len()+p.vtstate.rows()
     let track = a.h.saturating_sub(8)
     let thumb = std.num.min(track,std.num.max(12,track*p.vtstate.rows()/total))
     let shift = (track-thumb)*offset/std.num.max(1,p.vtstate.scrollback_len())
     rect(c, a.x+a.w-8, a.y+4, 4, track, 0x191919)
     rect(c, a.x+a.w-8, a.y+4+track-thumb-shift, 4, thumb, 0x717171)
+    }
     p.vtstate.clear_dirty()
     p.last_cursor = cursor.row
 }

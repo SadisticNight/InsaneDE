@@ -1,0 +1,92 @@
+namespace insane_terminal
+
+priv struct Scheme {
+    name: str,
+    fg: u32,
+    bg: u32,
+    cursor: u32,
+    selection: u32,
+    ansi: Vec<u32> = [],
+}
+
+priv fn schemes() -> Vec<Scheme> {
+    [
+        Scheme { name: "Campbell", fg: 0xcccccc, bg: 0x0c0c0c, cursor: 0xffffff, selection: 0x37577e,
+            ansi: [0x0c0c0c,0xc50f1f,0x13a10e,0xc19c00,0x0037da,0x881798,0x3a96dd,0xcccccc,0x767676,0xe74856,0x16c60c,0xf9f1a5,0x3b78ff,0xb4009e,0x61d6d6,0xf2f2f2] },
+        Scheme { name: "Solarized Dark", fg: 0x839496, bg: 0x002b36, cursor: 0x93a1a1, selection: 0x073642,
+            ansi: [0x073642,0xdc322f,0x859900,0xb58900,0x268bd2,0xd33682,0x2aa198,0xeee8d5,0x002b36,0xcb4b16,0x586e75,0x657b83,0x839496,0x6c71c4,0x93a1a1,0xfdf6e3] },
+        Scheme { name: "Solarized Light", fg: 0x586e75, bg: 0xfdf6e3, cursor: 0x002b36, selection: 0xd5dfde,
+            ansi: [0x073642,0xdc322f,0x859900,0xb58900,0x268bd2,0xd33682,0x2aa198,0xeee8d5,0x002b36,0xcb4b16,0x586e75,0x657b83,0x839496,0x6c71c4,0x93a1a1,0xfdf6e3] },
+    ]
+}
+
+priv fn hex_color(item: std.json.Value, key: str, fallback: u32) -> u32 {
+    let text = field(item,key,"")
+    if text.len() != 7 || !text.starts_with("#") { return fallback }
+    let n = std.num.parse_u64_radix(text[1..7],16) ?? return fallback
+    n.to_u32()
+}
+
+priv fn load_schemes(root: std.json.Value) -> Vec<Scheme> {
+    let all = schemes()
+    let list = root.get("schemes") ?? return all
+    let keys = ["black","red","green","yellow","blue","purple","cyan","white","brightBlack","brightRed","brightGreen","brightYellow","brightBlue","brightPurple","brightCyan","brightWhite"]
+    for i in 0..std.num.min(64,list.len()) {
+        let item = list.at(i) ?? continue
+        let name = field(item,"name","")
+        if name.is_empty() || name.len() > 64 || name.contains("\n") { continue }
+        let ansi: Vec<u32> = []
+        for k in 0..16 { ansi.push(hex_color(item,keys[k],all[0].ansi[k])) }
+        let custom = Scheme { name, fg: hex_color(item,"foreground",0xcccccc), bg: hex_color(item,"background",0x0c0c0c),
+            cursor: hex_color(item,"cursorColor",0xffffff), selection: hex_color(item,"selectionBackground",0x37577e), ansi }
+        let index = scheme_index(all,custom.name)
+        if all[index].name == custom.name { all[index] = move custom }
+        else { all.push(move custom) }
+    }
+    all
+}
+
+priv fn scheme_index(all: Vec<Scheme>, name: str) -> u64 {
+    for i in 0..all.len() { if all[i].name == name { return i } }
+    0
+}
+
+priv fn rgb_value(n: u32) -> vt.Rgb {
+    vt.Rgb.new((n >> 16).to_u8(),((n >> 8)&255).to_u8(),(n&255).to_u8())
+}
+
+priv fn packed(rgb: vt.Rgb) -> u32 {
+    (rgb.r.to_u32() << 16) | (rgb.g.to_u32() << 8) | rgb.b.to_u32()
+}
+
+priv fn apply_scheme(mut p: Pane, scheme: Scheme) {
+    let palette = vt.Palette.default_dark()
+    for i in 0..16 { palette.base_ansi[i] = rgb_value(scheme.ansi[i]) }
+    palette.base_fg = rgb_value(scheme.fg)
+    palette.base_bg = rgb_value(scheme.bg)
+    palette.base_cursor = rgb_value(scheme.cursor)
+    p.vtstate.set_palette(move palette)
+    p.selection_bg = scheme.selection
+    p.theme = scheme.name.clone()
+}
+
+priv fn sync_themes(mut d: Desk) {
+    for t in 0..d.tabs.len() {
+        for i in 0..d.tabs[t].panes.len() {
+            let id = by_guid(d.profiles,d.tabs[t].panes[i].guid)
+            let idx = d.theme
+            if idx == 0 && id > 0 { idx = scheme_index(d.schemes,d.profiles[id-1].scheme)+1 }
+            let index = idx.saturating_sub(1)
+            if d.tabs[t].panes[i].theme != d.schemes[index].name {
+                apply_scheme(mut d.tabs[t].panes[i],d.schemes[index])
+            }
+        }
+    }
+}
+
+test "a custom palette updates the default background and ANSI red" {
+    let root = std.json.Value.parse("{\"schemes\":[{\"name\":\"Test\",\"background\":\"#0123ab\",\"red\":\"#ff0044\"}]}") ?? .Null
+    let all = load_schemes(root)
+    assert all.len() == 4 && all[3].bg == 0x0123ab && all[3].ansi[1] == 0xff0044
+    assert packed(rgb_value(all[3].bg)) == 0x0123ab
+}

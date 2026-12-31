@@ -46,3 +46,11 @@ El archivo opcional `$XDG_CONFIG_HOME/insane-terminal/settings.json` (por defect
 Ctrl+Shift+F5 recarga los perfiles sin reiniciar las sesiones. Ctrl+Shift+1…9 abre el perfil correspondiente. Ctrl+Shift+D recupera el perfil por su identificador. Pestañas y divisiones heredan el directorio de la sesión activa desde /proc. El archivo de estado `settings` conserva zoom y perfil elegido sin sobrescribir el JSON.
 
 El directorio se puede indicar con `-d`, `--cwd`, `--directory` o `--working-directory`. Para ejecutar otro programa usá `-e`, `--execute` o `--` y su ruta absoluta. Ejemplo: `insane-terminal --cwd=/tmp --execute /bin/bash -l`.
+
+## Apariencia y sesiones
+
+Ctrl+, abre Inicio, Aspecto, Colores y Atajos. Navegá con Tab o flechas laterales, elegí una fila con ↑/↓ y activala con Enter. Escape cierra la vista. Los cambios se guardan automáticamente. Ctrl+Shift+, abre el JSON con la aplicación asociada.
+
+El campo `colorScheme` en cada perfil admite Campbell, Solarized Dark, Solarized Light y esquemas definidos en la lista raíz `schemes`. Cada esquema puede definir `name`, `background`, `foreground`, `cursorColor`, `selectionBackground` y los 16 colores ANSI en formato #RRGGBB. Elegí «Por perfil» para respetar la configuración individual.
+
+Las sesiones interactivas de Bash y Zsh sin argumentos cargan adaptadores propios bajo `insane-terminal/shell` dentro del directorio de configuración. Se puede desactivar en Inicio o con `shellIntegration: false`. Ctrl+Shift+Z y Ctrl+Shift+X recorren marcas OSC 133. Los comandos de -e mantienen su entorno de inicio. Un clic abre enlaces OSC 8 o direcciones visibles HTTP, HTTPS, mailto y archivos locales. Shift o el arrastre permiten seleccionar sin abrir.

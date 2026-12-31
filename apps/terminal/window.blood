@@ -48,6 +48,7 @@ priv extern service Window {
     fn font(c: Handle, name: std.ffi.CStr, slant: i32, weight: i32) = "cairo_select_font_face"
     fn point_size(c: Handle, size: f64) = "cairo_set_font_size"
     fn at(c: Handle, x: f64, y: f64) = "cairo_move_to"
+    fn ascii(c: Handle, @ptr pair: [u8]) = "cairo_show_text"
     fn text(c: Handle, s: std.ffi.CStr) = "cairo_show_text"
 }
 
