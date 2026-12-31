@@ -66,6 +66,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
         4 => "Pestaña", 5 => "Panel", 6 => "${profile}   ·   ${d.zoom} pt",
         7 => "Nombre: ${d.query}", 8 => "¿Pegar varias líneas?",
         11 => "Revisá settings.json",
+        13 => "No se pudo abrir el enlace",
         12 => "Ejecutable no disponible",
         10 => "Cola de entrada llena",
         _ => "Error al guardar ajustes",

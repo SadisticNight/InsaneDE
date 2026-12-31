@@ -36,6 +36,9 @@ priv struct Desk {
     mouse_x: u64 = 0,
     mouse_y: u64 = 0,
     reporting: bool = false,
+    link: str = "",
+    link_x: u64 = 0,
+    link_y: u64 = 0,
     selection_mode: u64 = 1,
     dragging: bool = false,
     drag_tab: bool = false,
@@ -49,6 +52,8 @@ priv struct Desk {
     profiles: Vec<Profile> = [],
     configured: str = "",
     home: str = "",
+    hooks: str = "",
+    integration: bool = true,
     save: bool = false,
     config: str = "",
     width: u64 = 892,
@@ -149,7 +154,9 @@ needs { Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         }
         if Unix.executable(std.ffi.CStr.from_str(cwd) ?? c"",1) != 0 { cwd = directory_path(profile.directory,d.home) }
     }
-    let p = spawn_pane(argv,env,cwd)?
+    let child_env = env.clone()
+    if d.integration { prepare_shell(mut argv,mut child_env,d.hooks) }
+    let p = spawn_pane(argv,child_env,cwd)?
     p.guid = profile.guid.clone()
     if !profile.name.is_empty() { p.name = profile.name.clone() }
     if split == 0 {

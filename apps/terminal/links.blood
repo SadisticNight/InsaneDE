@@ -1,0 +1,79 @@
+namespace insane_terminal
+
+priv fn allowed_link(uri: str) -> bool {
+    if uri.len() > 4096 || uri.is_empty() { return false }
+    for i in 0..uri.len() {
+        if uri.byte(i) < 32 || uri.byte(i) == 127 { return false }
+    }
+    let lower = std.text.ascii_lower_str(uri)
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        let offset = if lower.starts_with("https://") { 8u64 } else { 7u64 }
+        return lower.len() > offset && lower.byte(offset) != 47 && !lower.contains(" ")
+    }
+    (lower.starts_with("mailto:") && lower.contains("@")) ||
+        (lower.starts_with("file:///") && lower.len() > 8) ||
+        (lower.starts_with("file://localhost/") && lower.len() > 17)
+}
+
+priv fn delimiter(c: u32) -> bool {
+    c <= 32 || c == 127 || c == 34 || c == 39 || c == 60 || c == 62
+}
+
+priv fn link_at(screen: vt.Terminal, row: u64, col: u64) -> str {
+    if screen.hyperlink_at(row,col) is .Some(link) {
+        if allowed_link(link.uri) { return link.uri.clone() }
+        return ""
+    }
+    if delimiter(screen.cell(row,col).codepoint()) { return "" }
+    let cols = screen.cols()
+    let pos = row*cols+col
+    let start = pos
+    while start > 0 && pos-start < 4096 {
+        if start%cols == 0 && !screen.row_wrapped(start/cols-1) { break }
+        if delimiter(screen.cell((start-1)/cols,(start-1)%cols).codepoint()) { break }
+        start -= 1
+    }
+    let text = ""
+    let n = start
+    while n < screen.rows()*cols && n-start < 4096 {
+        if n > start && n%cols == 0 && !screen.row_wrapped(n/cols-1) { break }
+        let c = screen.cell(n/cols,n%cols).codepoint()
+        if delimiter(c) { break }
+        std.text.push_scalar(mut text,c)
+        n += 1
+    }
+    let end = text.len()
+    while end > 0 {
+        let b = text.byte(end-1)
+        if b != 46 && b != 44 && b != 59 && b != 41 && b != 93 && b != 125 { break }
+        end -= 1
+    }
+    if end == 0 { return "" }
+    for prefix in ["https://","http://","mailto:","file:///","file://localhost/"] {
+        if (try text.find(prefix)) is .Ok(idx) {
+            if idx < end && idx <= pos-start && pos-start < end && allowed_link(text[idx..end]) { return text[idx..end].clone() }
+        }
+    }
+    ""
+}
+
+priv fn finish_link(mut d: Desk, x: u64, y: u64, button: u64) needs { Window } {
+    if d.link.is_empty() { return }
+    if button == 1 && d.dragging && d.menu == 0 && (Window.modifiers()&3) == 0 &&
+        d.link_x+3 >= x && x+3 >= d.link_x && d.link_y+3 >= y && y+3 >= d.link_y {
+        provide { std.mem.Arena } {
+            if Window.open_uri(std.ffi.CStr.from_str(d.link) ?? c"") != 0 { popup(mut d,13,40,40) }
+        }
+    }
+    d.link = ""
+}
+
+test "link targets survive wrapping, unsafe schemes stay inert" {
+    let t = vt.Terminal.new(5,16)
+    t.feed_str("https://example.org/path.\r\n\x1b]8;;https://example.org\x07here\x1b]8;;\x07")
+    assert link_at(t,1,1) == "https://example.org/path"
+    assert link_at(t,2,1) == "https://example.org"
+    assert !allowed_link("javascript:alert(1)")
+    assert !allowed_link("file://remote/share")
+    assert !allowed_link("https://example.org/\n")
+}

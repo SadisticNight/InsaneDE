@@ -1,0 +1,48 @@
+namespace insane_terminal
+
+priv fn install_hooks(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.Fs.write_atomic("${dir}/.zshenv","typeset -g _insane_zdir=\"$$ZDOTDIR\"\nif [[ -n \"$$INSANE_ORIG_ZDOTDIR\" ]]; then\n  export ZDOTDIR=\"$$INSANE_ORIG_ZDOTDIR\"\nelse\n  unset ZDOTDIR\nfi\nunset INSANE_ORIG_ZDOTDIR\n[[ ! -r \"\x24{ZDOTDIR:-$$HOME}/.zshenv\" ]] || source \"\x24{ZDOTDIR:-$$HOME}/.zshenv\"\ntypeset -g _insane_user_dir=\"\x24{ZDOTDIR:-$$HOME}\"\nexport ZDOTDIR=\"$$_insane_zdir\"\n")?
+    std.sys.Fs.write_atomic("${dir}/.zprofile","[[ ! -r \"$$_insane_user_dir/.zprofile\" ]] || source \"$$_insane_user_dir/.zprofile\"\n")?
+    std.sys.Fs.write_atomic("${dir}/.zshrc","export ZDOTDIR=\"$$_insane_user_dir\"\n[[ ! -r \"$$ZDOTDIR/.zshrc\" ]] || source \"$$ZDOTDIR/.zshrc\"\nautoload -Uz add-zsh-hook || return\n_insane_before() { printf '\\033]133;C\\007' }\n_insane_after() {\n  local rc=$$?\n  printf '\\033]133;D;%d\\007\\033]7;file://localhost%s\\007\\033]133;A\\007' \"$$rc\" \"$$PWD\"\n}\nadd-zsh-hook preexec _insane_before\nadd-zsh-hook precmd _insane_after\n")?
+    std.sys.Fs.write_atomic("${dir}/bashrc","[[ ! -r \"$$HOME/.bashrc\" ]] || source \"$$HOME/.bashrc\"\n_insane_prompt() {\n  local rc=$$?\n  printf '\\033]133;D;%d\\007\\033]7;file://localhost%s\\007\\033]133;A\\007' \"$$rc\" \"$$PWD\"\n  return \"$$rc\"\n}\nPROMPT_COMMAND=(_insane_prompt \"\x24{PROMPT_COMMAND[@]}\")\n")?
+}
+
+priv fn prepare_shell(mut argv: Vec<str>, mut env: Vec<str>, dir: str) {
+    if dir.is_empty() || argv.len() != 1 { return }
+    if argv[0].ends_with("/bash") {
+        argv.push("--rcfile")
+        argv.push("${dir}/bashrc")
+    } else if argv[0].ends_with("/zsh") {
+        let original = ""
+        let clean: Vec<str> = []
+        for entry in env {
+            if entry.starts_with("ZDOTDIR=") { original = entry[8..entry.len()].clone() }
+            else if !entry.starts_with("INSANE_ORIG_ZDOTDIR=") { clean.push(entry.clone()) }
+        }
+        clean.push("INSANE_ORIG_ZDOTDIR=${original}")
+        clean.push("ZDOTDIR=${dir}")
+        env = move clean
+    }
+}
+
+priv fn jump_prompt(mut p: Pane, older: bool) {
+    let history = p.vtstate.scrollback_len()
+    let offset = p.vtstate.viewport_offset()
+    let top = history.saturating_sub(offset)
+    let row = if offset == 0 { top+p.vtstate.cursor().row } else { top }
+    let mark = if older { p.vtstate.prev_prompt_row(row) } else { p.vtstate.next_prompt_row(row) }
+    p.vtstate.scroll(.Bottom)
+    if mark is .Some(target) { p.vtstate.scroll(.Delta(history.saturating_sub(target).to_i64())) }
+    else if older { p.vtstate.scroll(.Delta(history.to_i64())) }
+}
+
+test "explicit commands bypass shell startup hooks" {
+    let args: Vec<str> = ["/bin/bash","-c","pwd"]
+    let env: Vec<str> = []
+    prepare_shell(mut args,mut env,"/tmp/hooks")
+    assert args.len() == 3 && env.is_empty()
+    let t = vt.Terminal.new(4,20)
+    t.feed_str("\x1b]133;A\x07first\r\n\x1b]133;A\x07second")
+    assert t.prompt_marks_len() >= 2
+}

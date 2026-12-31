@@ -115,6 +115,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
         }
     }
     if kind == 0x402 {
+        finish_link(mut d,x,y,button)
         if button == 1 && control != 0 && d.pressed == control {
             if control == 1 { Window.minimize(win) }
             else if control == 2 { toggle_max(win) }
@@ -192,11 +193,17 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
             if button == 3 { popup(mut d,5,x,y); return }
             let clicks = (ev[2] >> 16)&255
             d.selection_mode = if (Window.modifiers()&0x300) != 0 { 4 } else { std.num.clamp(clicks,1,3) }
+            if button == 1 && d.selection_mode == 1 && (Window.modifiers()&3) == 0 {
+                d.link = link_at(screen,row,col)
+                d.link_x = x
+                d.link_y = y
+            }
             d.anchor = .Some(pos)
             d.dragging = true
             if d.selection_mode == 1 { d.tabs[t].panes[j].vtstate.clear_selection() }
             else { extend_selection(mut d.tabs[t].panes[j].vtstate,pos,pos,d.selection_mode) }
         } else if d.anchor is .Some(anchor) {
+            if pos.col != anchor.col || pos.abs_row != anchor.abs_row { d.link = "" }
             extend_selection(mut d.tabs[t].panes[j].vtstate,anchor,pos,d.selection_mode)
         }
         d.refresh = true
@@ -258,6 +265,7 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     if ctrl && sym == 44 { popup(mut d,6,40,40); return }
     if shift && sym == 1073741897 { action(mut d,8,shell,env)?; return }
     if ctrl && shift {
+        if sym == 122 || sym == 120 { jump_prompt(mut d.tabs[t].panes[i],sym == 122); d.refresh = true; return }
         if sym >= 49 && sym <= 57 { action(mut d,100+sym.to_u64()-49,shell,env)?; return }
         let id: u64 = match sym {
             116 => 10, 100 => 11, 119 => 9, 99 => 7, 118 => 8,

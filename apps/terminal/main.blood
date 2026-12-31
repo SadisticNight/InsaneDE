@@ -256,7 +256,13 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         env.push("TERM=xterm-256color")
         env.push("COLORTERM=truecolor")
         if argv.is_empty() { return 2 }
-        let p = spawn_pane(argv,env,cwd)?
+        let child_env = env.clone()
+        if !desk.config.is_empty() {
+            let dir = "${desk.config}/shell"
+            if (try install_hooks(dir)) is .Ok(_) { desk.hooks = dir.clone() }
+        }
+        if args.len() == at && desk.integration { prepare_shell(mut argv,mut child_env,desk.hooks) }
+        let p = spawn_pane(argv,child_env,cwd)?
         if args.len() == at {
             p.guid = profile.guid.clone()
             if !profile.name.is_empty() { p.name = profile.name.clone() }
