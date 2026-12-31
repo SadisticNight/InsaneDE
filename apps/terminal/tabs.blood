@@ -3,6 +3,7 @@ namespace insane_terminal
 priv struct Pane {
     node: u64 = 1,
     fd: i32,
+    pending: InputQueue = InputQueue {},
     pid: i32,
     vtstate: vt.Terminal,
     name: str,
@@ -63,6 +64,11 @@ priv fn spawn_pane(argv: Vec<str>, env: Vec<str>) -> Pane needs { Unix, std.sys.
         Unix.stop(127)
     }
     let _ = Unix.cloexec(fd, 2, 1)
+    // Linux F_SETFL, O_NONBLOCK. Never block the UI on the child.
+    if Unix.cloexec(fd,4,2048) < 0 {
+        let _ = Unix.close(fd)
+        fail std.sys.io_of(std.os.EIO,"nonblocking PTY")
+    }
     let parts = argv[0].split("/")
     Pane { fd, pid, vtstate: vt.Terminal.new(28, 96), name: parts[parts.len()-1].clone() }
 }

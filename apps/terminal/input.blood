@@ -1,6 +1,6 @@
 namespace insane_terminal
 
-priv fn clipboard(mut d: Desk, paste: bool) needs { Window, std.os.Libc } fails { std.sys.IoError } {
+priv fn clipboard(mut d: Desk, paste: bool) needs { Window } {
     let t = d.active
     let i = d.tabs[t].focus
     if paste {
@@ -18,7 +18,7 @@ priv fn clipboard(mut d: Desk, paste: bool) needs { Window, std.os.Libc } fails 
             return
         }
         let encoded = d.tabs[t].panes[i].vtstate.encode_paste(text)
-        send(d.tabs[t].panes[i].fd, encoded.view_of())?
+        queue_input(mut d,t,i,encoded.view_of())
     } else {
         let text = d.tabs[t].panes[i].vtstate.selected_text()
         if text.is_empty() { return }
@@ -49,7 +49,7 @@ priv fn find_previous(mut p: Pane, query: str) {
     }
 }
 
-priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     let i = d.tabs[t].focus
     d.refresh = true
@@ -61,7 +61,7 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
         3 => open_pane(mut d,"/bin/sh",env,0)?,
         4 | 5 => open_pane(mut d,preferred,env,id-3)?,
         6 => popup(mut d,2,40,40),
-        7 | 8 => clipboard(mut d,id == 8)?,
+        7 | 8 => clipboard(mut d,id == 8),
         9 => close_at(mut d,t,i),
         10 => open_pane(mut d,preferred,env,0)?,
         11 => {
@@ -92,13 +92,13 @@ priv fn action(mut d: Desk, id: u64, shell: str, env: Vec<str>) needs { Window, 
         22 => {
             let encoded = d.tabs[t].panes[i].vtstate.encode_paste(d.pending)
             d.pending = ""
-            send(d.tabs[t].panes[i].fd,encoded.view_of())?
+            queue_input(mut d,t,i,encoded.view_of())
         },
         _ => (),
     }
 }
 
-priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: str, env: Vec<str>) needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let kind = ev[0] & 0xffffffff
     let t = d.active
     let i = d.tabs[t].focus
@@ -211,10 +211,9 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
 }
 
 priv fn keyboard(mut d: Desk, ev: Vec<u64>, w: Handle, shell: str, env: Vec<str>)
-needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
+needs { Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     let t = d.active
     let i = d.tabs[t].focus
-    let fd = d.tabs[t].panes[i].fd
     let sym = (ev[2] >> 32).to_u32()
     let ctrl = (ev[3] & 0xc0) != 0
     let shift = (ev[3] & 3) != 0
@@ -233,7 +232,7 @@ needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
         } else {
             if d.menu != 0 { return }
             d.tabs[t].panes[i].vtstate.scroll(.Bottom)
-            send(fd,keys.view_of())?
+            queue_input(mut d,t,i,keys.view_of())
         }
         return
     }
@@ -323,9 +322,9 @@ needs { Window, Unix, std.os.Libc, std.sys.ProcSys } fails { std.sys.IoError } {
         return
     }
     if ctrl && sym >= 97 && sym <= 122 {
-        send(fd,[(sym-96).to_u8()])?
+        queue_input(mut d,t,i,[(sym-96).to_u8()])
     } else {
         let code = key(sym)
-        if !code.is_empty() { send(fd,code)? }
+        if !code.is_empty() { queue_input(mut d,t,i,code) }
     }
 }

@@ -25,6 +25,7 @@ priv extern service Window {
     fn close(w: Handle) = "SDL_DestroyWindow"
     fn size(w: Handle, mut width: i32, mut height: i32) = "SDL_GetWindowSize"
     fn start() = "SDL_StartTextInput"
+    fn queued(first: u32, last: u32) -> i32 = "SDL_HasEvents"
     fn poll(@ptr mut event: [u64]) -> i32 = "SDL_PollEvent"
     fn renderer(w: Handle, index: i32, flags: u32) -> Option<Handle> = "SDL_CreateRenderer"
     fn release(r: Handle) = "SDL_DestroyRenderer"

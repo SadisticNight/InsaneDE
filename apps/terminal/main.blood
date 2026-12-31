@@ -21,6 +21,8 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
         if renderer is .None { fail std.sys.io_of(std.os.EINVAL,"renderer") }
     }
     defer release_renderer(renderer)
+    let descriptors = Vec.filled(257,0u64)
+    let held = false
     let registered = 1u64
     let ev = Vec.filled(8, 0u64)
     loop {
@@ -55,11 +57,14 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                     if ev[2] == frames.first { frames.busy_first = false }
                     if ev[2] == frames.second { frames.busy_second = false }
                 }
+                if kind == 0x300 { held = true }
+                if kind == 0x301 { held = false }
                 if kind == 0x100 { return }
                 if kind == 0x200 {
                     let sub = (ev[1] >> 32) & 255
                     if sub == 14 { return }
                     if sub == 11 || sub == 13 {
+                        held = false
                         d.mouse_y = 40
                         d.pressed = 0
                         d.refresh = true
@@ -98,9 +103,15 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                             d.tabs[t].panes[i].vtstate.resize(rows,cols)
                         }
                     }
+                    flush_input(mut d.tabs[t].panes[i])
+                    if d.tabs[t].panes[i].dead { mutating = true; continue }
                     let ready = Ready { fd, events: 1, returned: 0 }
                     if Unix.wait(mut ready,1,0) <= 0 { continue }
-                    let n = std.os.Libc.read(fd,mut input) ?? -1
+                    let read = try std.os.Libc.read(fd,mut input)
+                    if read is .Err(err) {
+                        if err.code == std.os.EAGAIN || err.code == std.os.EINTR { continue }
+                    }
+                    let n = if read is .Ok(size) { size } else { -1i64 }
                     if n <= 0 {
                         d.tabs[t].panes[i].dead = true
                         mutating = true
@@ -110,7 +121,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                     events.clear()
                     d.tabs[t].panes[i].vtstate.drain_events(mut events)
                     for item in events {
-                        if item is .Reply(bytes) { send(fd,bytes.view_of())? }
+                        if item is .Reply(bytes) { queue_input(mut d,t,i,bytes.view_of()) }
                     }
                     if t == active { redraw = true }
                 }
@@ -133,9 +144,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 redraw = false
             }
             if !redraw {
-                let fd = d.tabs[active].panes[d.tabs[active].focus].fd
-                let ready = Ready { fd, events: 1, returned: 0 }
-                let _ = Unix.wait(mut ready,1,8)
+                if Window.queued(0,65535) == 0 { wait_events(d,mut descriptors,observer.display,held) }
                 continue
             }
             if d.refresh { rect(c,0,0,ww,hh,0x0c0c0c) }

@@ -63,6 +63,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window } {
         1 => "Perfiles", 2 => "Buscar: ${d.query}", 3 => "> ${d.query}",
         4 => "Pestaña", 5 => "Panel", 6 => "${profile}   ·   ${d.zoom} pt",
         7 => "Nombre: ${d.query}", 8 => "¿Pegar varias líneas?",
+        10 => "Cola de entrada llena",
         _ => "Error al guardar ajustes",
     }
     rect(c,mx,my,296,44+count*32,0x444444)

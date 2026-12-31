@@ -14,15 +14,100 @@ priv extern service Unix {
     fn stop(code: i32) = "_exit"
     fn resize(fd: i32, request: u64, ...size: Size) -> i32 = "ioctl"
     fn wait(mut fd: Ready, count: u64, ms: i32) -> i32 = "poll"
+    fn wait_all(@ptr mut set: [u64], count: u64, ms: i32) -> i32 = "poll"
     fn close(fd: i32) -> i32 = "close"
     fn reap(pid: i32, mut status: i32, options: i32) -> i32 = "waitpid"
 }
 
-priv fn send(fd: i32, bytes: [u8]) needs { std.os.Libc } fails { std.sys.IoError } {
-    let sent = 0u64
-    while sent < bytes.len() {
-        let n = std.os.Libc.write(fd, bytes[sent..bytes.len()]) ?? -1
-        if n <= 0 { fail std.sys.io_of(std.os.EIO, "PTY write") }
-        sent += n.to_u64()
+// The same 64 FIFO positions as rx-terminal. Store payloads in one bounded
+// ring per pane, allocated on first use. Retain partial writes at the head.
+priv struct InputQueue {
+    sizes: Vec<u64> = [],
+    bytes: Vec<u8> = [],
+    head: u64 = 0,
+    count: u64 = 0,
+    offset: u64 = 0,
+    used: u64 = 0,
+}
+
+priv fn enqueue(mut q: InputQueue, bytes: [u8]) -> bool {
+    if bytes.is_empty() { return true }
+    if q.count == 64 || bytes.len() > 131072-q.used { return false }
+    if q.bytes.is_empty() {
+        q.bytes = Vec.filled(131072,0u8)
+        q.sizes = Vec.filled(64,0u64)
     }
+    let tail = (q.offset+q.used)%131072
+    let first = std.num.min(131072-tail,bytes.len())
+    q.bytes.copy_from_slice(tail,bytes,0,first)
+    if first < bytes.len() { q.bytes.copy_from_slice(0,bytes,first,bytes.len()-first) }
+    q.sizes[(q.head+q.count)%64] = bytes.len()
+    q.count += 1
+    q.used += bytes.len()
+    true
+}
+
+priv fn consume(mut q: InputQueue, n: u64) {
+    q.sizes[q.head] -= n
+    q.offset = (q.offset+n)%131072
+    q.used -= n
+    if q.sizes[q.head] == 0 {
+        q.head = (q.head+1)%64
+        q.count -= 1
+    }
+}
+
+priv fn flush_input(mut p: Pane) needs { std.os.Libc } {
+    while p.pending.count != 0 {
+        let start = p.pending.offset
+        let n = std.num.min(131072-start,p.pending.sizes[p.pending.head])
+        let result = try std.os.Libc.write(p.fd,p.pending.bytes[start..start+n])
+        if result is .Err(err) {
+            if err.code == std.os.EINTR { continue }
+            if err.code != std.os.EAGAIN { p.dead = true }
+            return
+        }
+        if result is .Ok(sent) {
+            if sent <= 0 { return }
+            consume(mut p.pending,sent.to_u64())
+        }
+    }
+}
+
+priv fn queue_input(mut d: Desk, t: u64, i: u64, bytes: [u8]) {
+    if !enqueue(mut d.tabs[t].panes[i].pending,bytes) { popup(mut d,10,40,40) }
+}
+
+// A Linux pollfd fits in one u64 on little-endian x86_64. Poll all open
+// panes together, including background tabs, and wake on Wayland activity.
+priv fn wait_events(d: Desk, mut set: Vec<u64>, display: u64, keyboard_active: bool) needs { Unix, Wayland } {
+    let n = 0u64
+    if display != 0 {
+        let _ = Wayland.flush(display)
+        set[0] = Wayland.socket(display).to_u64() | (1u64 << 32)
+        n += 1
+    }
+    for tab in d.tabs {
+        for pane in tab.panes {
+            let flags = if pane.pending.count == 0 { 1u64 } else { 5u64 }
+            set[n] = pane.fd.to_u64() | (flags << 32)
+            n += 1
+        }
+    }
+    let timeout = if display == 0 || keyboard_active { 8i32 } else { -1i32 }
+    let _ = Unix.wait_all(mut set,n,timeout)
+}
+
+test "partial writes and ring wrap preserve input order" {
+    let q = InputQueue {}
+    q.offset = 131071
+    assert enqueue(mut q,b"abc")
+    assert q.bytes[131071] == 97 && q.bytes[0] == 98
+    consume(mut q,1)
+    assert q.offset == 0 && q.used == 2 && q.count == 1
+    consume(mut q,2)
+    for _i in 0..64 { assert enqueue(mut q,b"x") }
+    assert !enqueue(mut q,b"y")
+    consume(mut q,1)
+    assert enqueue(mut q,b"z") && q.count == 64
 }
