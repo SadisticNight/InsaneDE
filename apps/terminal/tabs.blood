@@ -35,6 +35,8 @@ priv struct Desk {
     menu: u64 = 0,
     mouse_x: u64 = 0,
     mouse_y: u64 = 0,
+    reporting: bool = false,
+    selection_mode: u64 = 1,
     dragging: bool = false,
     drag_tab: bool = false,
     maximized: bool = false,
@@ -122,6 +124,7 @@ priv fn close_at(mut d: Desk, t: u64, i: u64) needs { Unix } {
     }
     d.menu = 0
     d.dragging = false
+    d.reporting = false
     d.resizing = 0
     d.refresh = true
 }

@@ -1,0 +1,55 @@
+namespace insane_terminal
+
+// SDL button and motion events use different fields for the held button.
+priv fn mouse_button(kind: u64, data: u64) -> vt.MouseButton {
+    if kind == 0x403 { return if data >> 63 == 1 { .WheelDown } else { .WheelUp } }
+    if kind == 0x400 {
+        if (data&1) != 0 { return .Left }
+        if (data&2) != 0 { return .Middle }
+        if (data&4) != 0 { return .Right }
+        return .None
+    }
+    match data&255 { 1 => .Left, 2 => .Middle, 3 => .Right, _ => .None }
+}
+
+priv fn report_mouse(mut d: Desk, kind: u64, data: u64, x: u64, y: u64, w: u64, h: u64) -> bool needs { Window } {
+    if d.menu != 0 || d.dragging || d.drag_tab || d.resizing != 0 || d.pressed != 0 { return false }
+    let t = d.active
+    let mods = Window.modifiers()
+    if (mods&3) != 0 && !d.reporting { return false }
+    let (cw,ch) = grid(d.zoom)
+    for j in 0..d.tabs[t].panes.len() {
+        let a = area(d.tabs[t],j,w,h)
+        if d.reporting {
+            if j != d.tabs[t].focus { continue }
+        } else if x < a.x || x >= a.x+a.w || y < a.y || y >= a.y+a.h { continue }
+        if d.tabs[t].panes[j].vtstate.modes().mouse_tracking is .None { d.reporting = false; return false }
+        if kind == 0x401 {
+            if d.tabs[t].focus != j { d.tabs[t].focus = j; d.refresh = true }
+            d.reporting = true
+        }
+        if kind == 0x402 { d.reporting = false }
+        let px = std.num.min(x.saturating_sub(a.x+8),d.tabs[t].panes[j].vtstate.cols()*cw-1)
+        let py = std.num.min(y.saturating_sub(a.y+6),d.tabs[t].panes[j].vtstate.rows()*ch-1)
+        let action_kind: vt.MouseAction = if kind == 0x400 { .Move } else if kind == 0x402 { .Release } else { .Press }
+        let mouse = vt.MouseEvent {
+            button: mouse_button(kind,data), action: action_kind,
+            mods: vt.KeyMods { alt: (mods&0x300) != 0, ctrl: (mods&0xc0) != 0 },
+            col: px/cw, row: py/ch, px_x: px.to_u32(), px_y: py.to_u32(),
+        }
+        let bytes = d.tabs[t].panes[j].vtstate.encode_mouse(mouse)
+        if !bytes.is_empty() { queue_input(mut d,t,j,bytes.view_of()) }
+        return true
+    }
+    false
+}
+
+test "SGR mouse press release and focus reports" {
+    let screen = vt.Terminal.new(5,20)
+    screen.feed(b"\x1b[?1000h\x1b[?1006h\x1b[?1004h")
+    let down = screen.encode_mouse(vt.MouseEvent { button: mouse_button(0x401,1), col: 3, row: 2 })
+    let up = screen.encode_mouse(vt.MouseEvent { button: mouse_button(0x402,1), action: .Release, col: 3, row: 2 })
+    assert (down.to_str() ?? "") == "\x1b[<0;4;3M"
+    assert (up.to_str() ?? "") == "\x1b[<0;4;3m"
+    assert (screen.encode_focus(true).to_str() ?? "") == "\x1b[I"
+}

@@ -97,10 +97,7 @@ priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bo
             let fg = color(p.vtstate, style.fg(), 0xcccccc)
             let bg = color(p.vtstate, style.bg(), 0x0c0c0c)
             if p.vtstate.selection() is .Some(sel) {
-                let pos = (top+y)*65536+x
-                let start = sel.anchor.abs_row*65536+sel.anchor.col
-                let end = sel.focus.abs_row*65536+sel.focus.col
-                if pos >= std.num.min(start,end) && pos <= std.num.max(start,end) { bg = 0x37577e }
+                if contains_cell(sel,top+y,x) { bg = 0x37577e }
             }
             rect(c, px, py, cw, ch, bg)
             label(c, px, py+ch-3, glyph(p.vtstate,y,x), fg)

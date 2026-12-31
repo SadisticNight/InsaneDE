@@ -110,6 +110,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
     let t = d.active
     let i = d.tabs[t].focus
     if kind == 0x403 {
+        if report_mouse(mut d,kind,ev[2],d.mouse_x,d.mouse_y,w,h) { return }
         let wheel = if (ev[2] >> 63) == 1 { -1i64 } else { 1i64 }
         d.tabs[t].panes[i].vtstate.scroll(.Delta(wheel*3))
         d.refresh = true
@@ -122,6 +123,9 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
     if y < 40 || d.mouse_y < 40 || d.menu != 0 { d.refresh = true }
     d.mouse_x = x
     d.mouse_y = y
+    if kind != 0x401 && kind != 0x403 && (y >= 40 || d.reporting) {
+        if report_mouse(mut d,kind,ev[2],x,y,w,h) { return }
+    }
     let control = if y < 40 && x >= w-138 { 1+(x-(w-138))/46 } else { 0u64 }
     if down && button == 1 && d.menu == 0 {
         d.pressed = control
@@ -193,6 +197,7 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
         return
     }
 
+    if down && report_mouse(mut d,kind,ev[2],x,y,w,h) { return }
     if !down && !d.dragging { return }
     let (cw,ch) = grid(d.zoom)
     for j in 0..d.tabs[t].panes.len() {
@@ -206,11 +211,14 @@ priv fn pointer(mut d: Desk, win: Handle, ev: Vec<u64>, w: u64, h: u64, shell: s
         if down {
             d.tabs[t].focus = j
             if button == 3 { popup(mut d,5,x,y); return }
+            let clicks = (ev[2] >> 16)&255
+            d.selection_mode = if (Window.modifiers()&0x300) != 0 { 4 } else { std.num.clamp(clicks,1,3) }
             d.anchor = .Some(pos)
             d.dragging = true
-            d.tabs[t].panes[j].vtstate.clear_selection()
+            if d.selection_mode == 1 { d.tabs[t].panes[j].vtstate.clear_selection() }
+            else { extend_selection(mut d.tabs[t].panes[j].vtstate,pos,pos,d.selection_mode) }
         } else if d.anchor is .Some(anchor) {
-            d.tabs[t].panes[j].vtstate.set_selection(vt.Selection { anchor, focus: pos, kind: .Char })
+            extend_selection(mut d.tabs[t].panes[j].vtstate,anchor,pos,d.selection_mode)
         }
         d.refresh = true
         return

@@ -63,6 +63,13 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 if kind == 0x200 {
                     let sub = (ev[1] >> 32) & 255
                     if sub == 14 { return }
+                    if sub == 12 || sub == 13 {
+                        let t = d.active
+                        let i = d.tabs[t].focus
+                        let report = d.tabs[t].panes[i].vtstate.encode_focus(sub == 12)
+                        if !report.is_empty() { queue_input(mut d,t,i,report.view_of()) }
+                        if sub == 13 { d.reporting = false }
+                    }
                     if sub == 11 || sub == 13 {
                         held = false
                         d.mouse_y = 40

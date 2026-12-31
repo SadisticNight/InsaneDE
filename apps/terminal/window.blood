@@ -11,6 +11,7 @@ priv extern service Window {
     fn restore(w: Handle) = "SDL_RestoreWindow"
     fn minimum(w: Handle, width: i32, height: i32) = "SDL_SetWindowMinimumSize"
     fn bordered(w: Handle, enabled: i32) = "SDL_SetWindowBordered"
+    fn modifiers() -> i32 = "SDL_GetModState"
     fn clip(text: std.ffi.CStr) -> i32 = "SDL_SetClipboardText"
     fn paste() -> Option<Handle> = "SDL_GetClipboardText"
     fn free(data: Handle) = "SDL_free"

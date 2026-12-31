@@ -31,6 +31,7 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 - Ctrl+Shift+E y Ctrl+Shift+O dividen la vista. Alt+flechas cambia el foco.
 - Ctrl+Shift+F abre la búsqueda. Enter busca y Escape sale.
 
+- Doble clic selecciona una palabra, triple clic una línea y Alt+arrastre un bloque. Shift permite seleccionar cuando una aplicación captura el ratón.
 - Ctrl+Shift+P abre la paleta. Escribí para filtrar y usá flechas y Enter para elegir.
 - Ctrl+, permite cambiar el perfil inicial y el zoom. Se guardan en `$XDG_CONFIG_HOME/insane-terminal/settings` o en `~/.config/insane-terminal/settings`.
 - Clic derecho sobre una pestaña o panel abre su menú. Las divisiones se anidan y cada separador se puede arrastrar.
