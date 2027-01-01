@@ -31,6 +31,7 @@ priv fn begin_edit(mut d: Desk) {
         let item = list.at(i) ?? .Null
         e.profiles[i].command = field(item,"commandline","")
         e.profiles[i].directory = field(item,"startingDirectory","")
+        e.profiles[i].explicit_empty_directory = field(item,"startingDirectory","missing").is_empty()
         e.profiles[i].scheme = field(item,"colorScheme","")
     }
     d.edit = move e
@@ -62,7 +63,7 @@ priv fn extra(obj: std.json.Value, excluded: Vec<str>) -> str {
 priv fn fields(p: Profile) -> str {
     let s = ""
     if !p.command.is_empty() { s.push("\"commandline\":${quoted(p.command)},") }
-    if !p.directory.is_empty() { s.push("\"startingDirectory\":${quoted(p.directory)},") }
+    if p.explicit_empty_directory || !p.directory.is_empty() { s.push("\"startingDirectory\":${quoted(p.directory)},") }
     if !p.scheme.is_empty() { s.push("\"colorScheme\":${quoted(p.scheme)},") }
     s
 }
@@ -130,7 +131,7 @@ priv fn profile_pair(e: Editor, defaults: bool, i: u64) -> (str,str) {
         0 => "${e.index+1}/${e.profiles.len()}  ${p.name}",
         1 => p.name.clone(),
         2 => p.command.clone(),
-        3 => p.directory.clone(),
+        3 => if p.explicit_empty_directory { "Actual" } else { p.directory.clone() },
         4 => p.scheme.clone(),
         5 => if p.hidden { "No" } else { "Sí" },
         6 => if e.profile == e.index+1 { "Inicial" } else { "Elegir" },
@@ -154,7 +155,10 @@ priv fn finish_field(mut d: Desk) {
     } else {
         if id == 1 { d.edit.profiles[n].name = d.edit.text.clone() }
         if id == 2 { d.edit.profiles[n].command = d.edit.text.clone() }
-        if id == 3 { d.edit.profiles[n].directory = d.edit.text.clone() }
+        if id == 3 {
+            d.edit.profiles[n].directory = d.edit.text.clone()
+            d.edit.profiles[n].explicit_empty_directory = false
+        }
     }
     d.edit.field_id = 0
     d.edit.text = ""

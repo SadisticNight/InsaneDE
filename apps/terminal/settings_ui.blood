@@ -91,7 +91,10 @@ priv fn draw_settings(c: Handle, d: Desk) needs { Window, std.mem.Arena } {
         let max_len = std.num.min(name.len(),(w/2-18)/8)
         label(c,x+20,py+21,name[0..name.floor_char_boundary(max_len)],0xf6f6f6)
         let end = value.floor_char_boundary(std.num.min(value.len(),(w/2-20)/8))
-        label(c,x+w-20-end*8,py+21,value[0..end],0x98dcff)
+        if d.edit.field_id != 0 && i == d.choice && end < value.len() {
+            let start = value.floor_char_boundary(value.len()-end)
+            label(c,x+w/2,py+21,value[start..value.len()],0x98dcff)
+        } else { label(c,x+w-20-end*8,py+21,value[0..end],0x98dcff) }
         if d.section == 2 && i > 0 && w >= 200 {
             let size = std.num.min(18,(w/2-80)/8)
             for k in 0..8 { rect(c,x+w/2+k*size,py+9,size,14,d.schemes[i-1].ansi[k]) }

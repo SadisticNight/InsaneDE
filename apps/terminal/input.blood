@@ -249,6 +249,18 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
     }
     if d.menu == 6 {
         if ctrl && sym == 115 { finish_field(mut d); save_editor(mut d); d.refresh = true }
+        else if ctrl && sym == 118 && d.edit.field_id != 0 {
+            let .Some(data) = Window.paste() else { return }
+            defer Window.free(data)
+            let n = Window.length(data)
+            if n == 0 || n > 256u64.saturating_sub(d.edit.text.len()) { return }
+            let bytes = Vec.filled(n,0u8)
+            let _ = Window.load(mut bytes,data,n)
+            let text = std.text.from_utf8_slice(bytes) ?? ""
+            if text.contains("\n") || text.contains("\r") || text.contains("\x1b") { return }
+            d.edit.text.push(text)
+            d.refresh = true
+        }
         else if ctrl && sym == 97 && d.edit.field_id != 0 { d.edit.text = ""; d.refresh = true }
         else { settings_key(mut d,sym,shift) }
         return

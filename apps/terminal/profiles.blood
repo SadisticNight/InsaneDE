@@ -5,6 +5,7 @@ priv struct Profile {
     name: str,
     command: str,
     directory: str = "",
+    explicit_empty_directory: bool = false,
     scheme: str = "",
     hidden: bool = false,
 }
