@@ -13,6 +13,11 @@ priv fn label(c: Handle, x: u64, y: u64, text: str, rgb: u32) needs { Window, st
     Window.text(c, std.ffi.CStr.from_str(text) ?? c"?")
 }
 
+priv fn tab_label(c: Handle, x: u64, tw: u64, title: str) needs { Window, std.mem.Arena } {
+    let end = title.floor_char_boundary(std.num.min(title.len(),(tw-62)/9))
+    label(c,x+35,27,title[0..end],0xffffff)
+}
+
 priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
     rect(c, 0, 0, width, 40, 0x202020)
     rect(c, 0, 39, width, 1, 0x3d3d3d)
@@ -33,9 +38,8 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
         } else { rect(c, x+tw-2, 14, 1, 18, 0x383838) }
         if tw >= 78 {
             label(c, x+10, 27, ">_", 0x60cdff)
-            let p = if d.tabs[i].title.is_empty() { d.tabs[i].panes[d.tabs[i].focus].name.clone() } else { d.tabs[i].title.clone() }
-            let end = p.floor_char_boundary(std.num.min(p.len(), (tw-62)/9))
-            label(c, x+35, 27, p[0..end], 0xffffff)
+            if d.tabs[i].title.is_empty() { tab_label(c,x,tw,d.tabs[i].panes[d.tabs[i].focus].name) }
+            else { tab_label(c,x,tw,d.tabs[i].title) }
         }
         if tw >= 48 {
             if hover && d.mouse_x >= x+tw-30 { rect(c, x+tw-29, 11, 23, 23, 0x454545) }
@@ -57,12 +61,11 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
     let limit = visible(d)
     let first = (d.choice+1).saturating_sub(limit)
     let count = std.num.min(limit,ids.len())
-    let profile = if d.profile == 0 { "Sistema" } else { d.profiles[d.profile-1].name.clone() }
     let current = if d.matches.is_empty() { 0u64 } else { d.match_index+1 }
     let suffix = if d.limited { "+" } else { "" }
     let title = match d.menu {
         1 => "Perfiles", 2 => "${current}/${d.matches.len()}${suffix}  Buscar: ${d.query}", 3 => "> ${d.query}",
-        4 => "Pestaña", 5 => "Panel", 6 => "${profile}   ·   ${d.zoom} pt",
+        4 => "Pestaña", 5 => "Panel",
         7 => "Nombre: ${d.query}", 8 => "¿Pegar varias líneas?",
         11 => "Revisá settings.json",
         13 => "No se pudo abrir el enlace",

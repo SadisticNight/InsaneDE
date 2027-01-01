@@ -6,6 +6,7 @@ namespace insane_terminal
 priv struct Frames {
     first: u64 = 0,
     second: u64 = 0,
+    latest_second: bool = false,
     busy_first: bool = false,
     busy_second: bool = false,
     address: u64 = 0,
@@ -46,11 +47,9 @@ priv fn allocate_frames(shm: u64, w: u64, h: u64) -> Frames needs { Unix, Waylan
     f
 }
 
-priv fn present_shm(mut f: Frames, o: Observer, source: Handle, width: u64, height: u64) needs { Wayland } {
-    let second = f.busy_first
+priv fn present_shm(mut f: Frames, o: Observer, second: bool, width: u64, height: u64) needs { Wayland } {
     let buffer = if second { f.second } else { f.first }
-    let dest = if second { f.address+f.bytes } else { f.address }
-    let _ = Wayland.blit(dest,source,f.bytes)
+    f.latest_second = second
     if second { f.busy_second = true } else { f.busy_first = true }
     let _ = Wayland.request(o.surface,1,0,1,0,[buffer,0,0])
     let _ = Wayland.request(o.surface,2,0,1,0,[0,0,width,height])
@@ -60,4 +59,25 @@ priv fn present_shm(mut f: Frames, o: Observer, source: Handle, width: u64, heig
 
 priv fn close_frame_fd(fd: i32) needs { Unix } {
     let _ = Unix.close(fd)
+}
+
+priv fn release_other(surface: Handle, address: u64) needs { Window } {
+    if address != 0 { Window.free_surface(surface) }
+}
+
+// Caller waits when both buffers are owned by the compositor.
+priv fn use_second(f: Frames) -> bool {
+    f.busy_first || (f.latest_second && !f.busy_second)
+}
+
+test "reuse latest released frame and never overwrite an attached buffer" {
+    let f = Frames {}
+    assert !use_second(f)
+    f.busy_first = true
+    assert use_second(f)
+    f.latest_second = true
+    f.busy_first = false
+    assert use_second(f)
+    f.busy_second = true
+    assert !use_second(f)
 }

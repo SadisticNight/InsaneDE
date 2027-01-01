@@ -37,6 +37,8 @@ priv extern service Window {
     fn copy(r: Handle, t: Handle, src: Option<Handle>, dest: Option<Handle>) -> i32 = "SDL_RenderCopy"
     fn present(r: Handle) = "SDL_RenderPresent"
     fn surface(format: i32, w: i32, h: i32) -> Handle = "cairo_image_surface_create"
+    fn shared_surface(address: u64, format: i32, w: i32, h: i32, stride: i32) -> Handle = "cairo_image_surface_create_for_data"
+    fn changed(s: Handle) = "cairo_surface_mark_dirty"
     fn free_surface(s: Handle) = "cairo_surface_destroy"
     fn flush(s: Handle) = "cairo_surface_flush"
     fn pixels(s: Handle) -> Option<Handle> = "cairo_image_surface_get_data"

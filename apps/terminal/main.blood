@@ -43,10 +43,17 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
             if texture is .None { fail std.sys.io_of(std.os.EINVAL,"texture") }
         }
         defer release_texture(texture)
-        let surface = Window.surface(1, width, height)
-        defer Window.free_surface(surface)
-        let c = Window.context(surface)
-        defer Window.free_context(c)
+        // Cairo borrows each mapping until resize. Destroy contexts before unmapping.
+        let first = if frames.address == 0 { Window.surface(1,width,height) }
+            else { Window.shared_surface(frames.address,1,width,height,width*4) }
+        defer Window.free_surface(first)
+        let other = if frames.address == 0 { first }
+            else { Window.shared_surface(frames.address+frames.bytes,1,width,height,width*4) }
+        defer release_other(other,frames.address)
+        let front = Window.context(first)
+        defer Window.free_context(front)
+        let back = Window.context(other)
+        defer Window.free_context(back)
         d.refresh = true
         let resized = false
         loop {
@@ -132,6 +139,7 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                     for item in events {
                         if item is .Reply(bytes) { queue_input(mut d,t,i,bytes.view_of()) }
                     }
+                    d.tabs[t].panes[i].repaint = true
                     if t == active { redraw = true }
                 }
             }
@@ -156,10 +164,24 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 if d.scanning is .None && Window.queued(0,65535) == 0 { wait_events(d,mut descriptors,observer.display,held) }
                 continue
             }
+            let second = use_second(frames)
+            let surface = if second { other } else { first }
+            let c = if second { back } else { front }
+            // Never write a busy buffer. The previous frame was flushed before attach.
+            if !d.refresh && second != frames.latest_second {
+                let dest = if second { frames.address+frames.bytes } else { frames.address }
+                let source = if second { first } else { other }
+                let .Some(src) = Window.pixels(source) else { return }
+                Window.flush(surface)
+                let _ = Wayland.blit(dest,src,frames.bytes)
+                Window.changed(surface)
+            }
             provide { std.mem.Arena } {
                 if d.refresh { rect(c,0,0,ww,hh,0x0c0c0c) }
                 let focus = d.tabs[active].focus
                 for i in 0..d.tabs[active].panes.len() {
+                    if !d.refresh && d.menu == 0 && !d.tabs[active].panes[i].repaint { continue }
+                    d.tabs[active].panes[i].repaint = false
                     let a = area(d.tabs[active],i,ww,hh)
                     let zoom = d.zoom
                     let full = d.refresh || d.menu != 0
@@ -167,17 +189,19 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                     if a.y > 40 { rect(c,a.x,a.y,a.w,1,0x606060) }
                     if a.x > 0 { rect(c,a.x,a.y,1,a.h,0x606060) }
                 }
-                d.maximized = (Window.flags(w)&128) != 0
-                chrome(c,d,ww)
+                if d.refresh || d.menu != 0 {
+                    d.maximized = (Window.flags(w)&128) != 0
+                    chrome(c,d,ww)
+                }
             }
             Window.flush(surface)
-            let .Some(data) = Window.pixels(surface) else { return }
             if renderer is .Some(r) {
+                let .Some(data) = Window.pixels(surface) else { return }
                 let .Some(tex) = texture else { return }
                 let _ = Window.update(tex, .None, data, width*4)
                 let _ = Window.copy(r, tex, .None, .None)
                 Window.present(r)
-            } else { present_shm(mut frames,observer,data,ww,hh) }
+            } else { present_shm(mut frames,observer,second,ww,hh) }
             d.refresh = false
         }
     }

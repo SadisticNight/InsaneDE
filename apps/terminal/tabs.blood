@@ -11,6 +11,7 @@ priv struct Pane {
     name: str,
     guid: str = "",
     dead: bool = false,
+    repaint: bool = true,
     last_cursor: u64 = 0,
 }
 
