@@ -76,7 +76,7 @@ priv fn restore(mut d: Desk, data: str) {
             let idx = scheme_index(d.schemes,name)
             if d.schemes[idx].name == name { d.theme = idx+1 }
         }
-        if line.starts_with("font=") { d.font_id = std.num.min(2,std.num.parse_u64(line[5..line.len()]) ?? 0) }
+        if line.starts_with("font=") { d.font_id = if line == "font=2" { 2 } else { 1 } }
         if line.starts_with("cursor=") { d.cursor_shape = std.num.min(2,std.num.parse_u64(line[7..line.len()]) ?? 0) }
         if line.starts_with("scrollbar=") { d.scrollbar = line != "scrollbar=false" }
         if line.starts_with("integration=") { d.integration = line != "integration=false" }
@@ -97,4 +97,15 @@ priv fn restore(mut d: Desk, data: str) {
 test "palette filtering maps a label back to its action" {
     let hits = entries(3,"HORIZ",builtins())
     assert hits.len() == 1 && hits[0] == 5
+}
+
+test "legacy default and explicit Hack resolve to Hack Nerd Font Mono" {
+    let d = Desk { tabs: [], profiles: builtins(), schemes: schemes(), home: "" }
+    assert d.font_id == 1
+    restore(mut d,"font=2")
+    assert d.font_id == 2
+    restore(mut d,"font=0")
+    assert d.font_id == 1
+    restore(mut d,"font=1")
+    assert d.font_id == 1
 }

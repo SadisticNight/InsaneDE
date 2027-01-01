@@ -37,7 +37,7 @@ El lanzador requiere que la sesión encuentre ~/.local/bin en PATH. Para desinst
 - Clic derecho sobre una pestaña o panel abre su menú. Las divisiones se anidan y cada separador se puede arrastrar.
 - Ctrl+Shift+V y Shift+Insert piden confirmación para varias líneas. La opción inicial cancela. Usá flecha abajo y Enter para aceptar.
 
-La interfaz usa OpenMono Kinky. Instalar la familia desde [OpenMono](https://github.com/anomalyco/openmono/releases/tag/v1.002) para obtener las métricas previstas. Cairo usa una fuente de sustitución si falta. En Wayland la presentación usa dos búferes wl_shm. En reposo se espera la actividad del compositor y de las PTY. Durante repetición de teclado o con otros controladores se conservan esperas de hasta 8 ms. La equivalencia de latencia con rx-terminal requiere medición comparativa.
+La interfaz y las sesiones usan Hack Nerd Font Mono por defecto. Cairo usa una fuente de sustitución si falta. En Wayland la presentación usa dos búferes wl_shm. En reposo se espera la actividad del compositor y de las PTY. Durante repetición de teclado o con otros controladores se conservan esperas de hasta 8 ms. La equivalencia de latencia con rx-terminal requiere medición comparativa.
 
 ## Perfiles independientes
 

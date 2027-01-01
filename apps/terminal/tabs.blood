@@ -60,7 +60,7 @@ priv struct Desk {
     theme: u64 = 0,
     schemes: Vec<Scheme> = [],
     cursor_shape: u64 = 0,
-    font_id: u64 = 0,
+    font_id: u64 = 1,
     scrollbar: bool = true,
     section: u64 = 0,
     save: bool = false,

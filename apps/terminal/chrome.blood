@@ -22,7 +22,7 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
     rect(c, 0, 0, width, 40, 0x202020)
     rect(c, 0, 39, width, 1, 0x3d3d3d)
     let tw = tab_width(width, d.tabs.len())
-    Window.font(c, c"OpenMono Kinky", 0, 0)
+    Window.font(c, c"Hack Nerd Font Mono", 0, 0)
     Window.point_size(c, 13.0)
     for i in 0..d.tabs.len() {
         let x = 8 + i*tw
@@ -88,9 +88,8 @@ priv fn chrome(c: Handle, d: Desk, width: u64) needs { Window, std.mem.Arena } {
 priv fn paint(mut p: Pane, c: Handle, a: Area, active: bool, zoom: u64, full: bool, font: u64, shape: u64, scrollbar: bool) needs { Window, std.mem.Arena } {
     if a.w < 32 || a.h < 24 { return }
     let (cw,ch) = grid(zoom)
-    if font == 1 { Window.font(c,c"Hack Nerd Font Mono",0,0) }
-    else if font == 2 { Window.font(c,c"monospace",0,0) }
-    else { Window.font(c,c"OpenMono Kinky",0,0) }
+    if font == 2 { Window.font(c,c"monospace",0,0) }
+    else { Window.font(c,c"Hack Nerd Font Mono",0,0) }
     let foreground = packed(p.vtstate.palette_color(.Foreground))
     let background = packed(p.vtstate.palette_color(.Background))
     let cursor_color = packed(p.vtstate.palette_color(.Cursor))
