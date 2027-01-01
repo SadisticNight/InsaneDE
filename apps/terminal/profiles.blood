@@ -78,6 +78,23 @@ priv fn apply_profiles(mut d: Desk, text: str) -> bool {
     d.profiles = move next
     d.profile = id
     d.configured = d.profiles[id-1].guid.clone()
+    let ui = root.get("insaneAppearance") ?? .Null
+    d.has_ui = ui.is_object()
+    if d.has_ui {
+        if field(root,"defaultProfile","system").is_empty() { d.profile = 0 }
+        let zoom = ui.get("zoom") ?? .Null
+        let cursor = ui.get("cursor") ?? .Null
+        let font = ui.get("font") ?? .Null
+        let bar = ui.get("scrollbar") ?? .Null
+        d.zoom = std.num.clamp(zoom.as_u64() ?? 11,8,32)
+        d.cursor_shape = std.num.min(2,cursor.as_u64() ?? 0)
+        d.font_id = if (font.as_u64() ?? 1) == 2 { 2 } else { 1 }
+        d.scrollbar = bar.as_bool() ?? true
+        let theme = field(ui,"scheme","")
+        let pos = scheme_index(d.schemes,theme)
+        if theme == d.schemes[pos].name { d.theme = pos+1 }
+    }
+    d.source = text.clone()
     true
 }
 

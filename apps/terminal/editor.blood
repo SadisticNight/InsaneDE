@@ -1,0 +1,238 @@
+namespace insane_terminal
+
+priv struct Editor {
+    profiles: Vec<Profile> = [],
+    defaults: Profile = Profile { guid: "", name: "", command: "" },
+    index: u64 = 0,
+    profile: u64 = 0,
+    zoom: u64 = 11,
+    integration: bool = true,
+    scrollbar: bool = true,
+    cursor_shape: u64 = 0,
+    font_id: u64 = 1,
+    theme: u64 = 0,
+    field_id: u64 = 0,
+    text: str = "",
+    message: str = "",
+    confirm: bool = false,
+}
+
+priv fn begin_edit(mut d: Desk) {
+    let e = Editor { profiles:d.profiles.clone(), profile:d.profile, zoom:d.zoom, integration:d.integration,
+        scrollbar:d.scrollbar, cursor_shape:d.cursor_shape, font_id:d.font_id, theme:d.theme }
+    let root = std.json.Value.parse(d.source) ?? .Null
+    let group = root.get("profiles") ?? .Null
+    let defaults = group.get("defaults") ?? .Null
+    e.defaults.command = field(defaults,"commandline","")
+    e.defaults.directory = field(defaults,"startingDirectory","")
+    e.defaults.scheme = field(defaults,"colorScheme","Campbell")
+    let list = group.get("list") ?? .Null
+    for i in 0..list.len() {
+        let item = list.at(i) ?? .Null
+        e.profiles[i].command = field(item,"commandline","")
+        e.profiles[i].directory = field(item,"startingDirectory","")
+        e.profiles[i].scheme = field(item,"colorScheme","")
+    }
+    d.edit = move e
+}
+
+priv fn quoted(value: str) -> str {
+    let v: std.json.Value = .Str { value:value.clone() }
+    v.encode()
+}
+
+// Preserve unedited JSON members, including extension keys and custom schemes.
+priv fn extra(obj: std.json.Value, excluded: Vec<str>) -> str {
+    let result = ""
+    if obj is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let skip = false
+            for key in excluded { if key == keys.get(i) { skip = true } }
+            if !skip {
+                result.push(quoted(keys.get(i)))
+                result.push(":")
+                result.push(values.get(i).encode())
+                result.push(",")
+            }
+        }
+    }
+    result
+}
+
+priv fn fields(p: Profile) -> str {
+    let s = ""
+    if !p.command.is_empty() { s.push("\"commandline\":${quoted(p.command)},") }
+    if !p.directory.is_empty() { s.push("\"startingDirectory\":${quoted(p.directory)},") }
+    if !p.scheme.is_empty() { s.push("\"colorScheme\":${quoted(p.scheme)},") }
+    s
+}
+
+priv fn draft_json(d: Desk) -> str {
+    let root = std.json.Value.parse(d.source) ?? .Null
+    let group = root.get("profiles") ?? .Null
+    let defaults = group.get("defaults") ?? .Null
+    let list = group.get("list") ?? .Null
+    let e = d.edit
+    let guid = if e.profile == 0 { "" } else { e.profiles[e.profile-1].guid.clone() }
+    let text = "{"
+    text.push(extra(root,["profiles","defaultProfile","shellIntegration","insaneAppearance"]))
+    text.push("\"defaultProfile\":${quoted(guid)},\"shellIntegration\":${e.integration},")
+    let theme = if e.theme == 0 { "" } else { d.schemes[e.theme-1].name.clone() }
+    text.push("\"insaneAppearance\":{\"font\":${e.font_id},\"cursor\":${e.cursor_shape},\"zoom\":${e.zoom},\"scrollbar\":${e.scrollbar},\"scheme\":${quoted(theme)}},")
+    text.push("\"profiles\":{")
+    text.push(extra(group,["defaults","list"]))
+    text.push("\"defaults\":{")
+    let def = extra(defaults,["commandline","startingDirectory","colorScheme"])
+    def.push(fields(e.defaults))
+    if !def.is_empty() { text.push(def[0..def.len()-1]) }
+    text.push("},\"list\":[")
+    for i in 0..e.profiles.len() {
+        let p = e.profiles[i]
+        if i > 0 { text.push(",") }
+        text.push("{")
+        let old = by_guid(d.profiles,p.guid)
+        if old > 0 {
+            let item = list.at(old-1) ?? .Null
+            text.push(extra(item,["name","guid","commandline","startingDirectory","colorScheme","hidden"]))
+        }
+        text.push(fields(p))
+        text.push("\"name\":${quoted(p.name)},\"guid\":${quoted(p.guid)},\"hidden\":${p.hidden}}")
+    }
+    text.push("]}}\n")
+    text
+}
+
+priv fn save_editor(mut d: Desk) needs { std.sys.Fs } {
+    let text = draft_json(d)
+    let check = Desk { tabs: [] }
+    if text.len() > 1048576 || !apply_profiles(mut check,text) {
+        d.edit.message = "Revisá el nombre, la ruta y los perfiles visibles"
+        return
+    }
+    let path = "${d.config}/settings.json"
+    if d.config.is_empty() || (try std.sys.Fs.make_dir_all(d.config)) is .Err(_) { d.edit.message = "Error de carpeta"; return }
+    let read = try std.sys.Fs.read_regular_bounded_nofollow(path,1048576)
+    let same = false
+    if read is .Ok(bytes) { same = !d.source.is_empty() && (bytes.to_str() ?? "") == d.source }
+    if read is .Err(err) { same = d.source.is_empty() && err.kind is .NotFound }
+    if !same { d.edit.message = "JSON cambió o no se puede leer. Recargá"; return }
+    if (try std.sys.Fs.write_atomic(path,text)) is .Err(_) { d.edit.message = "Error de escritura"; return }
+    let _ = apply_profiles(mut d,text)
+    d.edit = Editor {}
+    d.menu = 0
+    d.refresh = true
+}
+
+priv fn profile_pair(e: Editor, defaults: bool, i: u64) -> (str,str) {
+    let p = if defaults { e.defaults.clone() } else { e.profiles[e.index].clone() }
+    let row = if defaults { i+2 } else { i }
+    let value = match row {
+        0 => "${e.index+1}/${e.profiles.len()}  ${p.name}",
+        1 => p.name.clone(),
+        2 => p.command.clone(),
+        3 => p.directory.clone(),
+        4 => p.scheme.clone(),
+        5 => if p.hidden { "No" } else { "Sí" },
+        6 => if e.profile == e.index+1 { "Inicial" } else { "Elegir" },
+        7 => "+",
+        _ => if e.confirm { "Confirmar" } else { "Eliminar" },
+    }
+    let title = match row {
+        0 => "Cambiar perfil", 1 => "Nombre", 2 => "Comando", 3 => "Directorio",
+        4 => "Colores", 5 => "Visible", 6 => "Abrir al inicio", 7 => "Nuevo perfil", _ => "Eliminar perfil",
+    }
+    if e.field_id != 0 && e.field_id == row { return (title,"${e.text}|") }
+    (title,if value.is_empty() { if defaults { "Sin definir" } else { "Heredar" } } else { value.clone() })
+}
+
+priv fn finish_field(mut d: Desk) {
+    let id = d.edit.field_id
+    let n = d.edit.index
+    if d.section == 4 {
+        if id == 2 { d.edit.defaults.command = d.edit.text.clone() }
+        if id == 3 { d.edit.defaults.directory = d.edit.text.clone() }
+    } else {
+        if id == 1 { d.edit.profiles[n].name = d.edit.text.clone() }
+        if id == 2 { d.edit.profiles[n].command = d.edit.text.clone() }
+        if id == 3 { d.edit.profiles[n].directory = d.edit.text.clone() }
+    }
+    d.edit.field_id = 0
+    d.edit.text = ""
+}
+
+priv fn profile_action(mut d: Desk) {
+    let defaults = d.section == 4
+    let row = if defaults { d.choice+2 } else { d.choice }
+    let n = d.edit.index
+    if row == 0 { d.edit.index = (n+1)%d.edit.profiles.len() }
+    else if row <= 3 {
+        let p = if defaults { d.edit.defaults.clone() } else { d.edit.profiles[n].clone() }
+        d.edit.text = match row { 1 => p.name.clone(), 2 => p.command.clone(), _ => p.directory.clone() }
+        d.edit.field_id = row
+    } else if row == 4 {
+        let name = if defaults { d.edit.defaults.scheme.clone() } else { d.edit.profiles[n].scheme.clone() }
+        let next = if name.is_empty() { 0u64 } else { scheme_index(d.schemes,name)+1 }
+        let value = if next >= d.schemes.len() { "" } else { d.schemes[next].name.clone() }
+        if defaults { d.edit.defaults.scheme = move value } else { d.edit.profiles[n].scheme = move value }
+    } else if row == 5 {
+        d.edit.profiles[n].hidden = !d.edit.profiles[n].hidden
+        if d.edit.profiles[n].hidden && d.edit.profile == n+1 { d.edit.profile = 0 }
+    } else if row == 6 {
+        d.edit.profile = n+1
+        d.edit.profiles[n].hidden = false
+    } else if row == 7 {
+        if d.edit.profiles.len() >= 64 { d.edit.message = "Máximo de 64 perfiles"; return }
+        let id = 1u64
+        while by_guid(d.edit.profiles,"local-${id}") != 0 || by_guid(d.profiles,"local-${id}") != 0 { id += 1 }
+        d.edit.index = d.edit.profiles.len()
+        let command = if d.edit.defaults.command.is_empty() { "/bin/sh" } else { "" }
+        d.edit.profiles.push(Profile { guid:"local-${id}", name:"Perfil ${id}", command })
+        d.choice = 1
+    } else {
+        if d.edit.profiles.len() == 1 { d.edit.message = "Conservá al menos un perfil"; return }
+        if !d.edit.confirm { d.edit.confirm = true; return }
+        let _ = d.edit.profiles.remove(n) ?? return
+        if d.edit.profile == n+1 { d.edit.profile = 0 }
+        else if d.edit.profile > n+1 { d.edit.profile -= 1 }
+        d.edit.index = 0
+        d.choice = 0
+    }
+    d.edit.confirm = false
+}
+
+priv fn discard_editor(mut d: Desk) {
+    d.edit = Editor {}
+    d.menu = 0
+    d.refresh = true
+}
+
+test "discard leaves current profiles and appearance unchanged" {
+    let d = Desk { tabs: [], profiles: builtins(), schemes: schemes() }
+    begin_edit(mut d)
+    d.edit.profiles[0].name = "Cambio"
+    d.edit.zoom = 24
+    discard_editor(mut d)
+    assert d.profiles[0].name == "Zsh" && d.zoom == 11
+}
+
+test "editor preserves unknown members, inheritance, escaping and initial profile" {
+    let d = Desk { tabs: [], schemes: schemes() }
+    assert apply_profiles(mut d,"{\"custom\":true,\"profiles\":{\"defaults\":{\"commandline\":\"/bin/sh\"},\"list\":[{\"name\":\"Perfil\",\"extension\":42}]}}")
+    begin_edit(mut d)
+    d.edit.profiles[0].name = "Prueba \"ñ\""
+    d.edit.defaults.command = "/bin/bash"
+    d.edit.zoom = 16
+    let text = draft_json(d)
+    assert text.contains("\"custom\":true") && text.contains("\"extension\":42")
+    assert apply_profiles(mut d,text)
+    assert d.profiles[0].command == "/bin/bash" && d.profiles[0].name == "Prueba \"ñ\""
+    assert d.profile == 1 && d.zoom == 16
+}
+
+test "invalid profile edits never replace the live profiles" {
+    let d = Desk { tabs: [], profiles: builtins(), schemes: schemes() }
+    begin_edit(mut d)
+    d.edit.profiles[0].command = "relative"
+    assert !apply_profiles(mut d,draft_json(d))
+    assert d.profiles[0].command == "/usr/bin/zsh"
+}

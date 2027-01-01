@@ -91,7 +91,11 @@ needs { Wayland, std.sys.Fs, Window, Unix, std.os.Libc, std.sys.ProcSys } fails 
                 if kind == 0x303 || kind == 0x300 { keyboard(mut d,ev,w,shell,env)? }
                 if d.save {
                     d.save = false
-                    if (try store_settings(d)) is .Err(_) { popup(mut d,9,40,40) }
+                    if d.has_ui {
+                        begin_edit(mut d)
+                        save_editor(mut d)
+                        if !d.edit.message.is_empty() { popup(mut d,9,40,40) }
+                    } else if (try store_settings(d)) is .Err(_) { popup(mut d,9,40,40) }
                 }
                 if d.quit || d.tabs.is_empty() { return }
             }
@@ -252,7 +256,7 @@ pub fn main() -> u8 fails { std.sys.IoError } {
         if base.starts_with("/") && base != "/.config" {
             desk.config = "${base}/insane-terminal"
             let _ = load_profiles(mut desk)
-            restore(mut desk,std.sys.Fs.read_text("${base}/insane-terminal/settings") ?? "")
+            if !desk.has_ui { restore(mut desk,std.sys.Fs.read_text("${base}/insane-terminal/settings") ?? "") }
         }
         let profile = selected(desk,desk.profile,shell)
         let argv = std.text.split_whitespace(profile.command)

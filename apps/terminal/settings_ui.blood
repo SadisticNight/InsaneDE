@@ -1,43 +1,44 @@
 namespace insane_terminal
 
 priv fn settings_box(d: Desk) -> Area {
-    let w = std.num.min(d.width.saturating_sub(12),660)
-    let h = std.num.min(d.height.saturating_sub(48),390)
+    let w = std.num.min(d.width.saturating_sub(12),760)
+    let h = std.num.min(d.height.saturating_sub(48),460)
     Area { x: (d.width-w)/2, y: 40+(d.height-40-h)/2, w, h }
 }
 
 priv fn settings_count(d: Desk) -> u64 {
-    match d.section { 0 => 4, 1 => 6, 2 => d.schemes.len()+1, _ => 8 }
+    match d.section { 0 => 4, 1 => 6, 2 => d.schemes.len()+1, 3 => 8, 4 => 3, _ => 9 }
 }
 
 priv fn settings_visible(a: Area) -> u64 {
-    std.num.max(1,a.h.saturating_sub(99)/34)
+    std.num.max(1,a.h.saturating_sub(140)/34)
 }
 
 priv fn settings_pair(d: Desk, i: u64) -> (str,str) {
     if d.section == 0 {
-        let profile = if d.profile == 0 { "Sistema" } else { d.profiles[d.profile-1].name.clone() }
+        let profile = if d.edit.profile == 0 { "Sistema" } else { d.edit.profiles[d.edit.profile-1].name.clone() }
         return match i {
             0 => ("Perfil inicial",profile),
-            1 => ("Integración de shell",if d.integration { "Sí" } else { "No" }),
+            1 => ("Integración de shell",if d.edit.integration { "Sí" } else { "No" }),
             2 => ("Recargar JSON","Ctrl+Shift+F5"),
             _ => ("Editar JSON","Abrir"),
         }
     }
     if d.section == 1 {
         return match i {
-            0 => ("Fuente",if d.font_id == 2 { "Monospace" } else { "Hack Nerd Font Mono" }),
-            1 => ("Aumentar tamaño","${d.zoom} pt  +"),
-            2 => ("Reducir tamaño","${d.zoom} pt  -"),
+            0 => ("Fuente",if d.edit.font_id == 2 { "Monospace" } else { "Hack Nerd Font Mono" }),
+            1 => ("Aumentar tamaño","${d.edit.zoom} pt  +"),
+            2 => ("Reducir tamaño","${d.edit.zoom} pt  -"),
             3 => ("Restablecer tamaño","11 pt"),
-            4 => ("Cursor",match d.cursor_shape { 1 => "Subrayado", 2 => "Bloque", _ => "Barra" }),
-            _ => ("Desplazamiento",if d.scrollbar { "Visible" } else { "Oculto" }),
+            4 => ("Cursor",match d.edit.cursor_shape { 1 => "Subrayado", 2 => "Bloque", _ => "Barra" }),
+            _ => ("Desplazamiento",if d.edit.scrollbar { "Visible" } else { "Oculto" }),
         }
     }
     if d.section == 2 {
         let name = if i == 0 { "Por perfil" } else { d.schemes[i-1].name.clone() }
-        return (name,if d.theme == i { "Activo" } else { "" })
+        return (name,if d.edit.theme == i { "Activo" } else { "" })
     }
+    if d.section >= 4 { return profile_pair(d.edit,d.section == 4,i) }
     match i {
         0 => ("Nueva pestaña","Ctrl+Shift+T"), 1 => ("Duplicar","Ctrl+Shift+D"),
         2 => ("Dividir vertical","Ctrl+Shift+E"), 3 => ("Dividir horizontal","Ctrl+Shift+O"),
@@ -57,14 +58,26 @@ priv fn draw_settings(c: Handle, d: Desk) needs { Window, std.mem.Arena } {
     label(c,x+16,y+26,"Configuración",0xffffff)
     label(c,x+w-27,y+26,"×",0xffffff)
     Window.point_size(c,if w < 460 { 11.0 } else { 13.0 })
-    let names = ["Inicio","Aspecto","Colores","Atajos"]
-    for j in 0..4 {
-        let px = x+j*(w/4)
+    let names = ["Inicio","Aspecto","Colores","Atajos","Base","Perfiles"]
+    for j in 0..6 {
+        let px = x+j*(w/6)
         if d.section == j {
-            rect(c,px+4,y+41,w/4-8,32,0x343434)
-            rect(c,px+4,y+72,w/4-8,2,0x60cdff)
+            rect(c,px+4,y+41,w/6-8,32,0x343434)
+            rect(c,px+4,y+72,w/6-8,2,0x60cdff)
         }
         label(c,px+12,y+62,names[j],0xf3f3f3)
+    }
+    let bottom = y+a.h.saturating_sub(42)
+    let bw = std.num.min(108,(w-16)/2)
+    rect(c,x+w-bw-8,bottom,bw,32,0x60cdff)
+    rect(c,x+w-2*bw-12,bottom,bw,32,0x454545)
+    label(c,x+w-bw-1,bottom+21,"Guardar",0x111111)
+    label(c,x+w-2*bw-5,bottom+21,"Descartar",0xffffff)
+    if w > 440 {
+        let tip = if !d.edit.message.is_empty() { d.edit.message.clone() }
+            else if d.edit.field_id != 0 { "Enter confirma · Ctrl+A vacía · Esc cancela" }
+            else { "Ctrl+S guarda · Esc descarta" }
+        label(c,x+12,bottom+21,tip[0..tip.floor_char_boundary(std.num.min(tip.len(),(w-245)/8))],0xcccccc)
     }
     let rows = settings_visible(a)
     let first = (d.choice+1).saturating_sub(rows)
@@ -79,7 +92,7 @@ priv fn draw_settings(c: Handle, d: Desk) needs { Window, std.mem.Arena } {
         label(c,x+20,py+21,name[0..name.floor_char_boundary(max_len)],0xf6f6f6)
         let end = value.floor_char_boundary(std.num.min(value.len(),(w/2-20)/8))
         label(c,x+w-20-end*8,py+21,value[0..end],0x98dcff)
-        if d.section == 2 && i > 0 {
+        if d.section == 2 && i > 0 && w >= 200 {
             let size = std.num.min(18,(w/2-80)/8)
             for k in 0..8 { rect(c,x+w/2+k*size,py+9,size,14,d.schemes[i-1].ansi[k]) }
         }
@@ -88,12 +101,20 @@ priv fn draw_settings(c: Handle, d: Desk) needs { Window, std.mem.Arena } {
 
 priv fn settings_action(mut d: Desk) needs { Window, std.sys.Fs } {
     let i = d.choice
+    d.edit.message = ""
+    if d.section >= 4 { profile_action(mut d); return }
     if d.section == 3 { return }
     if d.section == 0 {
-        if i == 0 { d.profile = next_profile(d) }
-        else if i == 1 { d.integration = !d.integration }
+        if i == 0 {
+            let start = d.edit.profile
+            d.edit.profile = 0
+            for k in start..d.edit.profiles.len() {
+                if !d.edit.profiles[k].hidden { d.edit.profile = k+1; break }
+            }
+        }
+        else if i == 1 { d.edit.integration = !d.edit.integration }
         else if i == 2 {
-            if !load_profiles(mut d) { popup(mut d,11,40,40) }
+            if load_profiles(mut d) { begin_edit(mut d) } else { d.edit.message = "No se pudo recargar el JSON" }
             return
         } else {
             provide { std.mem.Arena } {
@@ -104,24 +125,33 @@ priv fn settings_action(mut d: Desk) needs { Window, std.sys.Fs } {
         }
     } else if d.section == 1 {
         match i {
-            0 => { d.font_id = if d.font_id == 2 { 1 } else { 2 } },
-            1 => { d.zoom = std.num.min(32,d.zoom+1) },
-            2 => { d.zoom = std.num.max(8,d.zoom-1) },
-            3 => { d.zoom = 11 },
-            4 => { d.cursor_shape = (d.cursor_shape+1)%3 },
-            _ => { d.scrollbar = !d.scrollbar },
+            0 => { d.edit.font_id = if d.edit.font_id == 2 { 1 } else { 2 } },
+            1 => { d.edit.zoom = std.num.min(32,d.edit.zoom+1) },
+            2 => { d.edit.zoom = std.num.max(8,d.edit.zoom-1) },
+            3 => { d.edit.zoom = 11 },
+            4 => { d.edit.cursor_shape = (d.edit.cursor_shape+1)%3 },
+            _ => { d.edit.scrollbar = !d.edit.scrollbar },
         }
-    } else { d.theme = i }
-    d.save = true
+    } else { d.edit.theme = i }
+
 }
 
 priv fn settings_key(mut d: Desk, sym: u32, shift: bool) needs { Window, std.sys.Fs } {
     let count = settings_count(d)
     d.refresh = true
-    if sym == 27 { d.menu = 0 }
+    if d.edit.field_id != 0 {
+        if sym == 27 { d.edit.field_id = 0 }
+        else if sym == 13 { finish_field(mut d) }
+        else if sym == 8 && !d.edit.text.is_empty() {
+            d.edit.text = d.edit.text[0..d.edit.text.floor_char_boundary(d.edit.text.len()-1)].clone()
+        }
+        return
+    }
+    d.edit.confirm = d.edit.confirm && sym == 13
+    if sym == 27 { discard_editor(mut d) }
     else if sym == 9 || sym == 1073741903 || sym == 1073741904 {
         let back = sym == 1073741904 || (sym == 9 && shift)
-        d.section = (d.section+if back { 3 } else { 1 })%4
+        d.section = (d.section+if back { 5 } else { 1 })%6
         d.choice = 0
     } else if sym == 1073741905 || sym == 1073741906 {
         d.choice = (d.choice+if sym == 1073741905 { 1 } else { count-1 })%count
@@ -130,16 +160,25 @@ priv fn settings_key(mut d: Desk, sym: u32, shift: bool) needs { Window, std.sys
 
 priv fn settings_click(mut d: Desk, x: u64, y: u64) needs { Window, std.sys.Fs } {
     let a = settings_box(d)
-    if x < a.x || x >= a.x+a.w || y < a.y || y >= a.y+a.h { d.menu = 0; return }
-    if y < a.y+40 && x >= a.x+a.w-40 { d.menu = 0; return }
+    if x < a.x || x >= a.x+a.w || y < a.y || y >= a.y+a.h { discard_editor(mut d); return }
+    if y < a.y+40 && x >= a.x+a.w-40 { discard_editor(mut d); return }
+    if d.edit.field_id != 0 { finish_field(mut d) }
+    if y >= a.y+a.h.saturating_sub(42) {
+        let bw = std.num.min(108,(a.w-16)/2)
+        if x >= a.x+a.w-bw-8 { save_editor(mut d) }
+        else if x >= a.x+a.w-2*bw-12 { discard_editor(mut d) }
+        return
+    }
     if y >= a.y+40 && y < a.y+76 {
-        d.section = std.num.min(3,(x-a.x)/(a.w/4))
+        d.edit.confirm = false
+        d.section = std.num.min(5,(x-a.x)/(a.w/6))
         d.choice = 0
     } else if y >= a.y+84 {
         let row = (y-a.y-84)/34
         let rows = settings_visible(a)
         let index = (d.choice+1).saturating_sub(rows)+row
         if row < rows && index < settings_count(d) {
+            if d.choice != index { d.edit.confirm = false }
             d.choice = index
             settings_action(mut d)
         }

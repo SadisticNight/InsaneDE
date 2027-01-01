@@ -231,6 +231,10 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
             if b == 0 { break }
             keys.push_byte(b)
         }
+        if d.menu == 6 {
+            if d.edit.field_id != 0 && d.edit.text.len()+keys.view_of().len() <= 256 { d.edit.text.push(keys.to_str() ?? ""); d.refresh = true }
+            return
+        }
         if d.menu == 2 || d.menu == 3 || d.menu == 7 {
             d.choice = 0
             if d.query.len()+keys.view_of().len() <= 128 { d.query.push(keys.to_str() ?? "") }
@@ -243,7 +247,12 @@ needs { std.sys.Fs, Window, Unix, std.sys.ProcSys } fails { std.sys.IoError } {
         }
         return
     }
-    if d.menu == 6 { settings_key(mut d,sym,shift); return }
+    if d.menu == 6 {
+        if ctrl && sym == 115 { finish_field(mut d); save_editor(mut d); d.refresh = true }
+        else if ctrl && sym == 97 && d.edit.field_id != 0 { d.edit.text = ""; d.refresh = true }
+        else { settings_key(mut d,sym,shift) }
+        return
+    }
     if d.menu != 0 {
         d.refresh = true
         let ids = entries(d.menu,d.query,d.profiles)

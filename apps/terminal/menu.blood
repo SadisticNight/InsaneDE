@@ -44,6 +44,7 @@ priv fn entries(menu: u64, query: str, profiles: Vec<Profile>) -> Vec<u64> {
 }
 
 priv fn popup(mut d: Desk, menu: u64, x: u64, y: u64) {
+    if menu == 6 { begin_edit(mut d) }
     if menu == 2 { d.matches.clear(); d.match_index = 0; d.scanning = .None; d.limited = false }
     d.menu = menu
     d.choice = 0

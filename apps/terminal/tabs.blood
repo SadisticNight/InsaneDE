@@ -33,6 +33,9 @@ priv struct Cut {
 }
 
 priv struct Desk {
+    has_ui: bool = false,
+    source: str = "",
+    edit: Editor = Editor {},
     tabs: Vec<Tab>,
     active: u64 = 0,
     menu: u64 = 0,
