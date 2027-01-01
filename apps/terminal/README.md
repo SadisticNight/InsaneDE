@@ -54,3 +54,16 @@ Ctrl+, abre Inicio, Aspecto, Colores y Atajos. Navegá con Tab o flechas lateral
 El campo `colorScheme` en cada perfil admite Campbell, Solarized Dark, Solarized Light y esquemas definidos en la lista raíz `schemes`. Cada esquema puede definir `name`, `background`, `foreground`, `cursorColor`, `selectionBackground` y los 16 colores ANSI en formato #RRGGBB. Elegí «Por perfil» para respetar la configuración individual.
 
 Las sesiones interactivas de Bash y Zsh sin argumentos cargan adaptadores propios bajo `insane-terminal/shell` dentro del directorio de configuración. Se puede desactivar en Inicio o con `shellIntegration: false`. Ctrl+Shift+Z y Ctrl+Shift+X recorren marcas OSC 133. Los comandos de -e mantienen su entorno de inicio. Un clic abre enlaces OSC 8 o direcciones visibles HTTP, HTTPS, mailto y archivos locales. Shift o el arrastre permiten seleccionar sin abrir.
+
+### Pruebas de memoria en Linux x86-64
+
+Desde la raíz del repositorio, con el binario compilado y sin privilegios de administrador:
+
+```sh
+scripts/check-frame-allocations.sh build/insane-terminal
+python3 scripts/terminal-soak.py build/insane-terminal
+```
+
+La primera prueba usa GDB con Python, glibc, Cairo y SDL dummy. Exige un control positivo de arranque, descarta cinco fotogramas y falla si detecta llamadas directas del ejecutable a malloc, calloc, realloc, mmap, posix_memalign o aligned_alloc en 20 dibujos de texto ASCII. Mide desde la selección de fuente hasta el vaciado de la superficie. No cubre la actividad interna de las bibliotecas, operaciones dentro de arenas ya reservadas, la preparación de la escena ni todos los menús.
+
+La segunda usa labwc headless, Wayland y una PTY aislada durante dos horas. Imprime RSS, PSS, PSS anónima y descriptores cada 30 segundos. Informa el rango y la variación tras tres minutos de calentamiento. Revisar la serie completa para distinguir un crecimiento sostenido de la carga inicial del historial. Para una comprobación rápida usar `--seconds 15`. Una prueba corta no acredita estabilidad prolongada.
